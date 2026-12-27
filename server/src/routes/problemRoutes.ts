@@ -8,6 +8,7 @@ export function createProblemRoutes(
 
   router.get("/", controller.getAll);
   router.get("/:id", controller.getById);
+  router.post("/:id/design-evaluations", controller.evaluateDesign);
 
   return router;
 }

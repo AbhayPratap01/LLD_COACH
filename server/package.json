@@ -9,6 +9,8 @@
     "start": "node dist/server.js",
     "test": "vitest run",
     "test:watch": "vitest",
+    "evaluate": "tsx src/engine/cli.ts",
+    "benchmark": "tsx src/engine/benchmark/run.ts",
     "seed": "tsx src/config/seed.ts",
     "typecheck": "tsc --noEmit"
   },

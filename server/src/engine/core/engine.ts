@@ -10,7 +10,7 @@ import {
 } from "./spec.js";
 
 /** Change this when a rule changes, so that stored results can be told apart. */
-export const RULE_SET_VERSION = "1.0.0";
+export const RULE_SET_VERSION = "1.1.0";
 
 export type Verdict = "strong" | "acceptable" | "needs-work" | "insufficient-evidence";
 
@@ -129,12 +129,7 @@ export function evaluateDesign(spec: ProblemSpec, design: Design): EvaluationRep
     })),
     reading: {
       components,
-      unrecognised: components
-        .filter(
-          ({ concept, capabilities }, i) =>
-            !concept && capabilities.length === 0 && graph.components[i]!.kind !== "enum"
-        )
-        .map(({ name }) => name)
+      unrecognised: graph.components.filter((item) => !graph.recognises(item)).map(({ name }) => name)
     }
   };
 }

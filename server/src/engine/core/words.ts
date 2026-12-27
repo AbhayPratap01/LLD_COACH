@@ -9,14 +9,6 @@ export function toWords(text: string): string[] {
     .map(singular);
 }
 
-/** Words of a sentence, with "sending" also as "send". Names do not need this; sentences do. */
-export function toSentenceWords(text: string): string[] {
-  return toWords(text).flatMap((word) => {
-    const stem = word.replace(/(ing|ed)$/, "");
-    return stem !== word && stem.length > 2 ? [word, stem] : [word];
-  });
-}
-
 function singular(word: string): string {
   if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
   if (word.length > 3 && word.endsWith("s") && !/(ss|us|is)$/.test(word)) return word.slice(0, -1);

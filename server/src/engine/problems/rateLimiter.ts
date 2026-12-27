@@ -19,6 +19,7 @@ import { fieldWords } from "../core/graph.js";
 import type { ProblemSpec } from "../core/spec.js";
 import { toWords } from "../core/words.js";
 
+const IDENTITY = ["client", "key", "user", "caller", "id", "tenant", "ip"];
 const KEYED = ["map", "dictionary", "dict", "cache", "hashmap", "table"];
 
 export const rateLimiter: ProblemSpec = {
@@ -86,16 +87,16 @@ export const rateLimiter: ProblemSpec = {
     "The class model is small. Correct counting under concurrent requests is the hard part, so it weighs as much as the requirements.",
 
   concepts: [
-    { id: "limiter", label: "the limiter", names: ["rate limiter", "limiter", "throttler", "rate limiter service"] },
-    { id: "algorithm", label: "a limiting algorithm", names: ["algorithm", "token bucket", "sliding window", "fixed window", "leaky bucket", "sliding window log", "sliding window counter", "limit strategy", "limiting strategy", "limiter strategy"] },
+    { id: "limiter", label: "the limiter", names: ["limiter", "throttler", "throttle", "limiter service", "throttling service"] },
+    { id: "algorithm", label: "a limiting algorithm", names: ["algorithm", "token bucket", "sliding window", "fixed window", "leaky bucket", "sliding window log", "sliding window counter", "limit strategy", "limiting strategy", "limiter strategy", "limiting policy", "throttle policy", "throttling policy", "bucket policy", "window policy"] },
     { id: "rule", label: "a limit rule", names: ["rule", "policy", "quota", "limit", "limit config", "rate config", "client config", "plan"] },
-    { id: "state", label: "a client's state", names: ["bucket", "state", "counter", "window", "request log"] },
+    { id: "state", label: "a client's state", names: ["bucket", "state", "counter", "window", "request log", "client usage", "client data", "client record", "usage"] },
     { id: "clock", label: "a clock", names: ["clock", "ticker", "time source", "time provider"] },
     { id: "store", label: "a state store", names: ["store", "state repository", "bucket registry", "bucket repository"] },
     { id: "client", label: "a client", names: ["client", "client id", "client key"] }
   ],
   capabilities: [
-    { id: "decide", label: "decide whether a request is allowed", methods: ["allow", "try acquire|consume|take", "is|should|can|check allow|allowed|limited|permit|permitted|limit", "acquire|consume|evaluate|admit|check request|token|permit|limit"] },
+    { id: "decide", label: "decide whether a request is allowed", methods: ["allow", "permit", "try acquire|consume|take", "is|should|can|check allow|allowed|limited|permit|permitted|limit", "acquire|consume|evaluate|admit|check request|token|permit|limit"] },
     { id: "configure", label: "find a client's limit", methods: ["get|find|resolve|load|lookup|for|set|update|configure|register rule|policy|limit|quota|config|plan"] },
     { id: "evict", label: "remove old state", methods: ["evict", "cleanup", "purge", "prune", "sweep", "clean|remove|expire|delete idle|stale|old|expired|inactive|up|bucket|state|client"] }
   ],
@@ -113,7 +114,12 @@ export const rateLimiter: ProblemSpec = {
         const owned = graph
           .withConcept("state", "algorithm")
           .filter((component) => fieldWords(component).some((word) => word === "client" || word === "key"));
-        const found = [...new Set([...stores, ...keyed, ...owned])];
+        // allow(clientId) says who is asking, wherever the state is kept.
+        const asked = graph
+          .providers("decide")
+          .filter(({ method }) => method.params.some((item) => toWords(item).some((word) => IDENTITY.includes(word))))
+          .map(({ component }) => component);
+        const found = [...new Set([...stores, ...keyed, ...owned, ...asked])];
         if (found.length > 0) return passed(...found.map(({ name }) => name));
 
         return failed(
@@ -137,7 +143,11 @@ export const rateLimiter: ProblemSpec = {
       { id: "RL-R4", category: "requirements", severity: "major", title: "Both algorithms exist", covers: ["RL-FR3"], suggestion: "Add token bucket and sliding window as two implementations. A fixed window is a different algorithm." },
       (graph) => {
         const has = (word: string) =>
-          graph.components.filter(({ name, kind }) => kind !== "enum" && toWords(name).includes(word)).map(({ name }) => name);
+          graph.components.flatMap(({ name, kind, methods }) => {
+            if (kind === "enum") return [];
+            if (toWords(name).includes(word)) return [name];
+            return methods.filter((method) => toWords(method.name).includes(word)).map((method) => `${name}.${method.name}()`);
+          });
         const token = has("token");
         const sliding = has("sliding");
         const missing = [...(token.length === 0 ? ["token bucket"] : []), ...(sliding.length === 0 ? ["sliding window"] : [])];
@@ -171,7 +181,8 @@ export const rateLimiter: ProblemSpec = {
       { of: ["rule", "client", "clock"], work: ["decide"] }
     ),
     wrapsExternals(
-      { id: "RL-C1", severity: "major", title: "The limiter needs no network", covers: ["RL-NFR4", "RL-D6"], suggestion: "Keep state in memory. If several instances must share it later, put the store behind an interface." }
+      { id: "RL-C1", severity: "major", title: "The limiter needs no network", covers: ["RL-NFR4", "RL-D6"], suggestion: "Keep state in memory. If several instances must share it later, put the store behind an interface." },
+      { strict: true }
     ),
     usesAbstraction(
       { id: "RL-C2", severity: "major", title: "Algorithms are used through their abstraction", covers: ["RL-EX1"], suggestion: "Depend on the interface, and let a factory choose the algorithm." },
@@ -216,7 +227,7 @@ export const rateLimiter: ProblemSpec = {
     needsFailurePlan(
       { id: "RL-F1", severity: "major", title: "State of idle clients is removed", covers: ["RL-NFR2", "RL-FS1"], suggestion: "Remove state that has not been used for longer than the window." },
       {
-        when: ["idle|inactive|stale|unbounded|old|gone|dormant", "memory grow|growth|leak|full|exhausted|limit"],
+        kinds: ["unused-state"],
         accepts: ["expire-and-release"],
         orElse: (graph) => {
           const evictor = graph.providers("evict")[0];
@@ -226,15 +237,15 @@ export const rateLimiter: ProblemSpec = {
     ),
     needsFailurePlan(
       { id: "RL-F2", severity: "minor", title: "A client without a rule is handled", covers: ["RL-FS2"], suggestion: "Apply a default limit, and say so." },
-      { when: ["unknown|missing|no|without|new|unconfigured|absent client|rule|config|limit|policy|quota|plan"], accepts: ["use-safe-default", "fallback", "fail-closed", "fail-open", "reject-with-error"] }
+      { kinds: ["missing-data"], accepts: ["use-safe-default", "fallback", "fail-closed", "fail-open", "reject-with-error"] }
     ),
     needsFailurePlan(
       { id: "RL-F3", severity: "minor", title: "A clock that moves backwards is handled", covers: ["RL-FS3"], suggestion: "Use a monotonic clock, or treat negative elapsed time as zero." },
-      { when: ["clock|time backward|backwards|back|skew|drift|jump|change|adjusted"], accepts: ["use-safe-default", "fallback"] }
+      { kinds: ["clock-change"], accepts: ["use-safe-default", "fallback"] }
     ),
     needsVariationPoint(
       { id: "RL-E1", severity: "major", title: "Algorithms can be added", covers: ["RL-EX1", "RL-D1"], suggestion: "Give all algorithms one interface." },
-      { work: ["decide"] }
+      { work: ["decide"], concepts: ["algorithm"] }
     )
   ]
 };

@@ -2,8 +2,8 @@ import { z } from "zod";
 
 /**
  * The structured submission. Learners name things in their own words, and choose
- * from fixed lists only where free text would be too ambiguous to check: relation
- * types, locking mechanisms and failure strategies.
+ * from fixed lists where free text would be too ambiguous to check: relation types,
+ * locking mechanisms, and kinds of failure with their strategies.
  */
 
 export const COMPONENT_KINDS = ["class", "abstract", "interface", "enum", "external"] as const;
@@ -42,6 +42,25 @@ export const STRATEGIES = [
   "fail-closed"
 ] as const;
 
+/**
+ * What went wrong, in general terms. A first version matched the free text instead, and half of
+ * its wrong findings on unseen designs came from that. The list is the same for every problem.
+ */
+export const FAILURE_KINDS = [
+  "capacity-exhausted",
+  "dependency-failure",
+  "retries-exhausted",
+  "invalid-input",
+  "missing-data",
+  "duplicate-event",
+  "late-event",
+  "abandoned",
+  "unused-state",
+  "clock-change",
+  "other"
+] as const;
+
+export type FailureKind = (typeof FAILURE_KINDS)[number];
 export type Mechanism = (typeof MECHANISMS)[number];
 export type Strategy = (typeof STRATEGIES)[number];
 
@@ -93,6 +112,7 @@ export const designSchema = z
     failures: z
       .array(
         z.strictObject({
+          kind: z.enum(FAILURE_KINDS),
           when: sentence,
           strategies: z.array(z.enum(STRATEGIES)).min(1).max(5)
         })

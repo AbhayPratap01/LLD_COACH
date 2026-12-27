@@ -1,7 +1,7 @@
 import {
   custom,
   failed,
-  failuresLike,
+  failuresOf,
   forbidsDependency,
   forbidsInheritanceAcross,
   forbidsSpeculativeInterface,
@@ -111,12 +111,12 @@ export const movieTicketBooking: ProblemSpec = {
     { id: "user", label: "a user", names: ["user", "customer"] }
   ],
   capabilities: [
-    { id: "browse", label: "find shows", methods: ["search|find|list|browse|get movie|film|show|showtime|screening|catalog"] },
+    { id: "browse", label: "find shows", methods: ["search", "browse", "search|find|list|get|load|query movie|film|show|showtime|screening|catalog|catalogue|listing"] },
     { id: "hold", label: "hold seats", methods: ["hold", "hold|lock|reserve|block seat|ticket"] },
     { id: "release", label: "release seats", methods: ["release|unlock|expire|free seat|hold|lock|reservation"] },
     { id: "confirm", label: "confirm a booking", methods: ["book", "confirm|create|complete|finalize|place|make booking|reservation|order"] },
     { id: "pay", label: "take a payment", methods: ["pay", "charge", "charge|process|capture|authorize|make|initiate|collect payment|card"] },
-    { id: "price", label: "calculate the price", methods: ["calculate|compute|quote|determine price|total|amount|cost|fare|pricing"] },
+    { id: "price", label: "calculate the price", methods: ["calculate|compute|quote|determine price|total|amount|cost|fare|pricing", "price for|show|seat|booking|ticket"] },
     { id: "cancel", label: "cancel a booking", methods: ["cancel"] },
     { id: "refund", label: "refund a payment", methods: ["refund"] }
   ],
@@ -218,7 +218,7 @@ export const movieTicketBooking: ProblemSpec = {
     needsFailurePlan(
       { id: "MB-F1", severity: "critical", title: "An abandoned hold ends", covers: ["MB-FR4", "MB-INV3", "MB-FS1"], suggestion: "Give each hold an expiry time, and treat an expired hold as free." },
       {
-        when: ["abandon|abandoned|leave|close|closed|quit|disconnect", "hold|lock|reservation|payment|checkout expire|expired|timeout|lapse", "never|not pay|paid|finish|complete"],
+        kinds: ["abandoned"],
         accepts: ["expire-and-release"],
         orElse: (graph) => {
           const timed = graph
@@ -230,7 +230,7 @@ export const movieTicketBooking: ProblemSpec = {
     ),
     needsFailurePlan(
       { id: "MB-F2", severity: "major", title: "A declined payment is handled", covers: ["MB-FS2"], suggestion: "Release the seats, or let the user try again while the hold lasts." },
-      { when: ["payment|card|charge|provider|gateway fail|failure|failed|decline|declined|error|reject|rejected|unavailable|down"], accepts: ["expire-and-release", "compensate", "reject-with-error", "retry-with-backoff", "fallback"], traps: { "fail-open": "Seats would be given away without payment." } }
+      { kinds: ["dependency-failure"], accepts: ["expire-and-release", "compensate", "reject-with-error", "retry-with-backoff", "fallback"], traps: { "fail-open": "Seats would be given away without payment." } }
     ),
     custom(
       { id: "MB-F3", category: "failure-handling", severity: "major", title: "A repeated payment report is harmless", covers: ["MB-INV4", "MB-FS3"], suggestion: "Store the provider's payment ID with a unique constraint, and ignore a report that was seen before." },
@@ -243,17 +243,16 @@ export const movieTicketBooking: ProblemSpec = {
         );
         if (unique.length > 0) return passed(...unique.map(({ protects }) => `${protects}: unique-constraint`));
 
-        const plans = failuresLike(graph, ["duplicate|twice|repeated|again|double payment|webhook|callback|charge|event"]);
+        const plans = failuresOf(graph, "duplicate-event");
         return failed(
           plans.length > 0 ? "The chosen strategy does not stop a second confirmation." : "Payment providers repeat their messages, and the design does not say what happens then.",
-          plans.map(({ when, strategies }) => `${when}: ${strategies.join(", ")}`),
-          plans.length === 0 && graph.design.failures.length > 0 ? "possible" : "definite"
+          plans.map(({ when, strategies }) => `${when}: ${strategies.join(", ")}`)
         );
       }
     ),
     needsFailurePlan(
       { id: "MB-F4", severity: "minor", title: "A late payment is handled", covers: ["MB-FS4"], suggestion: "Refund the payment if the seats are gone, or confirm it if they are still free." },
-      { when: ["late payment", "payment|paid|pay after|late expire|expired|expiry|release|released|hold"], accepts: ["compensate", "reject-with-error", "manual-override"] }
+      { kinds: ["late-event"], accepts: ["compensate", "reject-with-error", "manual-override"] }
     ),
     needsVariationPoint(
       { id: "MB-E1", severity: "minor", title: "Pricing can vary", covers: ["MB-EX1"], suggestion: "Put pricing behind an interface, or keep prices in a table." },

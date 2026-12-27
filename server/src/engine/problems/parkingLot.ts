@@ -96,10 +96,10 @@ export const parkingLot: ProblemSpec = {
   ],
   capabilities: [
     { id: "assign", label: "assign a spot", methods: ["park", "assign|allocate|find|select|choose|reserve|pick|acquire|locate spot|slot|space|bay|stall"] },
-    { id: "release", label: "free a spot", methods: ["unpark", "exit", "leave", "vacate", "release|free|vacate|clear spot|slot|space|bay|stall|vehicle"] },
+    { id: "release", label: "free a spot", methods: ["unpark", "exit", "leave", "vacate", "checkout", "check out", "remove vehicle|car", "release|free|vacate|clear spot|slot|space|bay|stall|vehicle"] },
     { id: "issue-ticket", label: "issue a ticket", methods: ["issue|create|generate|print|open ticket|session"] },
-    { id: "price", label: "calculate the fee", methods: ["calculate|compute|determine|quote|estimate fee|price|charge|cost|tariff|rate|pricing"] },
-    { id: "pay", label: "take a payment", methods: ["pay", "charge|collect|process|settle|capture|take|accept payment|fee"] },
+    { id: "price", label: "calculate the fee", methods: ["calculate|compute|determine|quote|estimate fee|price|charge|cost|tariff|rate|pricing|bill|billing|toll"] },
+    { id: "pay", label: "take a payment", methods: ["pay", "charge|collect|process|settle|capture|take|accept payment|fee|bill"] },
     { id: "check-fit", label: "check that a vehicle fits", methods: ["fit", "can|is fit|park|hold|accept|compatible|suitable|support", "support|accept vehicle|type|size"] }
   ],
 
@@ -193,19 +193,19 @@ export const parkingLot: ProblemSpec = {
     ),
     needsFailurePlan(
       { id: "PL-F1", severity: "major", title: "A full lot is handled", covers: ["PL-FS1"], suggestion: "Refuse entry with a clear result, or offer a waiting list." },
-      { when: ["full", "no|none|unavailable spot|slot|space|bay|capacity|room", "spot|slot|space|bay unavailable|exhausted|taken|occupied"], accepts: ["reject-with-error", "queue-for-later", "fallback"] }
+      { kinds: ["capacity-exhausted"], accepts: ["reject-with-error", "queue-for-later", "fallback"] }
     ),
     needsFailurePlan(
       { id: "PL-F2", severity: "major", title: "A failed payment is handled", covers: ["PL-FS2"], suggestion: "Keep the ticket open and allow another try or another way to pay." },
-      { when: ["payment|card|charge|transaction|pay fail|failure|failed|decline|declined|error|unavailable|down|timeout|reject|rejected"], accepts: ["retry-with-backoff", "reject-with-error", "fallback", "manual-override"], traps: { "retry-immediately": "Repeating a declined payment at once rarely helps and can charge twice.", "fail-open": "Every car would leave without paying." } }
+      { kinds: ["dependency-failure"], accepts: ["retry-with-backoff", "reject-with-error", "fallback", "manual-override"], traps: { "retry-immediately": "Repeating a declined payment at once rarely helps and can charge twice.", "fail-open": "Every car would leave without paying." } }
     ),
     needsFailurePlan(
       { id: "PL-F3", severity: "minor", title: "A lost ticket is handled", covers: ["PL-FS3"], suggestion: "Look the vehicle up by its number plate, or charge a fixed fee through staff." },
-      { when: ["lost|lose|loses|missing|damaged|unreadable ticket"], accepts: ["manual-override", "fallback", "use-safe-default"] }
+      { kinds: ["missing-data"], accepts: ["manual-override", "fallback", "use-safe-default"] }
     ),
     needsVariationPoint(
       { id: "PL-E1", severity: "major", title: "Pricing can vary", covers: ["PL-EX1"], suggestion: "Put pricing behind an interface, or keep prices in a rate table." },
-      { work: ["price"], dataDriven: ["rate|price|tariff|fee table|card|config|plan"] }
+      { work: ["price"], dataDriven: ["rate|price|pricing|tariff|fee|billing table|card|config|plan"] }
     ),
     needsVariationPoint(
       { id: "PL-E2", severity: "minor", title: "Spot selection can vary", covers: ["PL-EX2"], suggestion: "Put the choice of spot behind an interface if more than one policy is likely." },

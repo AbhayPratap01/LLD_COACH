@@ -1,7 +1,7 @@
-import type { Component, Mechanism, Strategy } from "./design.js";
+import type { Component, FailureKind, Mechanism, Strategy } from "./design.js";
 import { isAbstract, type DesignGraph } from "./graph.js";
 import type { Certainty, Outcome, Rule, RuleInfo } from "./spec.js";
-import { matchesPattern, toSentenceWords, toWords } from "./words.js";
+import { matchesPattern, toWords } from "./words.js";
 
 /**
  * Building blocks for rules. Each one knows how to check a kind of claim. What to check, and
@@ -24,13 +24,7 @@ const call = (component: Component, method: { name: string }) => `${component.na
 
 /** "Not found" is weaker than "found and wrong" when the design has names we did not recognise. */
 function certaintyOfAbsence(graph: DesignGraph): Certainty {
-  const unknown = graph.components.some(
-    (component) =>
-      component.kind !== "enum" &&
-      !graph.conceptOf(component) &&
-      graph.capabilitiesOf(component).length === 0
-  );
-  return unknown ? "possible" : "definite";
+  return graph.components.some((component) => !graph.recognises(component)) ? "possible" : "definite";
 }
 
 export function custom(info: RuleInfo, check: (graph: DesignGraph) => Outcome): Rule {
@@ -143,13 +137,22 @@ export function usesAbstraction(info: Info, ...capabilities: string[]): Rule {
   });
 }
 
-/** A third-party system must be reached through a replaceable adapter. */
-export function wrapsExternals(info: Info): Rule {
+/**
+ * An external system must be reached through an adapter. A class such as KafkaPublisher, which is
+ * named after the system and depends on nothing else, counts as one unless `strict` is set.
+ */
+export function wrapsExternals(info: Info, options: { strict?: boolean } = {}): Rule {
   return custom({ ...info, category: "coupling" }, (graph) => {
     const links = graph.dependencies.filter(({ to }) => to.kind === "external");
     if (links.length === 0) return notApplicable("The design names no external system.");
 
-    const wrong = links.filter(({ from }) => !graph.ancestorsOf(from).some(isAbstract));
+    const isWrapper = (from: Component, to: Component) =>
+      !options.strict &&
+      toWords(to.name).some((word) => toWords(from.name).includes(word)) &&
+      graph.dependencies.every((item) => item.from !== from || item.to === to);
+    const wrong = links.filter(
+      ({ from, to }) => !graph.ancestorsOf(from).some(isAbstract) && !isWrapper(from, to)
+    );
     return wrong.length === 0
       ? passed(...links.map(({ via }) => via))
       : failed(
@@ -203,13 +206,18 @@ export function forbidsSpeculativeInterface(info: Info, ...concepts: string[]): 
 /** This behaviour must sit behind a replaceable type, or be driven by data. */
 export function needsVariationPoint(
   info: Info,
-  options: { work: string[]; dataDriven?: string[] }
+  options: { work: string[]; concepts?: string[]; dataDriven?: string[] }
 ): Rule {
   return custom({ ...info, category: "extensibility" }, (graph) => {
     const table = graph.components.filter((component) =>
       (options.dataDriven ?? []).some((pattern) => matchesPattern(pattern, toWords(component.name)))
     );
     if (table.length > 0) return passed(`${names(table).join(", ")} makes this a matter of data.`);
+
+    const family = graph
+      .withConcept(...(options.concepts ?? []))
+      .filter((component) => isAbstract(component) && graph.childrenOf(component).length > 0);
+    if (family.length > 0) return passed(...names(family));
 
     const providers = graph.providers(...options.work);
     if (providers.length === 0) return inconclusive("The behaviour itself was not found.");
@@ -247,12 +255,13 @@ export function needsGuard(
     const controls = guardsFor(graph, options);
 
     if (controls.length === 0) {
-      const others = graph.design.concurrency.length;
-      return failed(
-        "Nothing protects this from two callers at once.",
-        [],
-        others > 0 ? "possible" : certaintyOfAbsence(graph)
+      // A lock on something we cannot identify may well be the right one, so do not accuse.
+      const unclear = graph.design.concurrency.filter(({ protects }) =>
+        graph.components.some((item) => item.name === protects.split(".")[0] && !graph.recognises(item))
       );
+      return unclear.length > 0
+        ? inconclusive(...unclear.map(({ protects }) => `${protects} is protected, but its role is not clear.`))
+        : failed("Nothing protects this from two callers at once.");
     }
 
     const problems = controls.map(({ protects, mechanism }) => {
@@ -281,18 +290,15 @@ export function guardsFor(graph: DesignGraph, target: { concepts?: string[]; wor
   );
 }
 
-/** Failures that the learner described and that match one of these patterns. */
-export function failuresLike(graph: DesignGraph, patterns: string[]) {
-  return graph.design.failures.filter(({ when }) =>
-    patterns.some((pattern) => matchesPattern(pattern, toSentenceWords(when)))
-  );
+export function failuresOf(graph: DesignGraph, ...kinds: FailureKind[]) {
+  return graph.design.failures.filter(({ kind }) => kinds.includes(kind));
 }
 
 /** The design must say what happens in this situation, and the answer must make sense for it. */
 export function needsFailurePlan(
   info: Info,
   options: {
-    when: string[];
+    kinds: FailureKind[];
     accepts: Strategy[];
     traps?: Partial<Record<Strategy, string>>;
     /** Other parts of a design that already deal with this. */
@@ -303,13 +309,9 @@ export function needsFailurePlan(
     const elsewhere = options.orElse?.(graph);
     if (elsewhere) return passed(elsewhere);
 
-    const plans = failuresLike(graph, options.when);
+    const plans = failuresOf(graph, ...options.kinds);
     if (plans.length === 0) {
-      return failed(
-        "The design does not say what happens in this situation.",
-        [],
-        graph.design.failures.length > 0 ? "possible" : "definite"
-      );
+      return failed("The design does not say what happens in this situation.");
     }
 
     const good = plans.filter(({ strategies }) => strategies.some((item) => options.accepts.includes(item)));

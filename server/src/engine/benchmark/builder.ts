@@ -1,4 +1,4 @@
-import type { DesignInput, Mechanism, Strategy } from "../core/design.js";
+import type { DesignInput, FailureKind, Mechanism, Strategy } from "../core/design.js";
 
 /** Short notation, so that a benchmark design can be read at a glance. */
 
@@ -67,7 +67,7 @@ export const rel = (lines: string): RelationInput[] =>
     });
 
 export const guard = (protects: string, mechanism: Mechanism) => ({ protects, mechanism });
-export const plan = (when: string, ...strategies: Strategy[]) => ({ when, strategies });
+export const plan = (kind: FailureKind, when: string, ...strategies: Strategy[]) => ({ kind, when, strategies });
 
 export function design(parts: Omit<DesignInput, "schemaVersion">): DesignInput {
   return { schemaVersion: 1, ...parts };

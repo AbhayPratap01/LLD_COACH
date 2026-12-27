@@ -66,6 +66,16 @@ export class DesignGraph {
       .map(({ id }) => id);
   }
 
+  /** False when neither the name nor a method says what the component is for. */
+  recognises(component: Component): boolean {
+    return (
+      component.kind === "enum" ||
+      component.kind === "external" ||
+      this.conceptOf(component) !== undefined ||
+      this.capabilitiesOf(component).length > 0
+    );
+  }
+
   parentsOf(component: Component, type?: "implements" | "extends"): Component[] {
     return (this.parents.get(component.name) ?? [])
       .filter((parent) => !type || parent.type === type)

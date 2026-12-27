@@ -1,7 +1,7 @@
 import {
   custom,
   failed,
-  failuresLike,
+  failuresOf,
   forbidsDependency,
   forbidsSpeculativeInterface,
   guardsFor,
@@ -17,7 +17,7 @@ import {
   usesAbstraction,
   wrapsExternals
 } from "../core/checks.js";
-import { type DesignGraph } from "../core/graph.js";
+import { fieldWords, type DesignGraph } from "../core/graph.js";
 import type { ProblemSpec } from "../core/spec.js";
 import { toWords } from "../core/words.js";
 
@@ -26,6 +26,8 @@ const CHANNELS: Record<string, string[]> = {
   SMS: ["sms", "text"],
   push: ["push"]
 };
+
+const CHOICE = ["preferred", "preference", "enabled", "subscribed", "muted", "opt"];
 
 const channelOf = (name: string) =>
   Object.keys(CHANNELS).find((channel) => CHANNELS[channel]!.some((word) => toWords(name).includes(word)));
@@ -101,10 +103,10 @@ export const notificationService: ProblemSpec = {
     "Sending is easy; recovering is not. Failure handling carries the most weight, followed by keeping channels independent.",
 
   concepts: [
-    { id: "notification", label: "a notification", names: ["notification", "message", "alert"] },
-    { id: "channel", label: "a channel", names: ["channel", "sender", "notifier", "notification channel"] },
+    { id: "notification", label: "a notification", names: ["notification", "message", "alert", "notification request", "notification job", "notification event"] },
+    { id: "channel", label: "a channel", names: ["channel", "sender", "notifier", "notification channel", "channel handler"] },
     { id: "recipient", label: "a recipient", names: ["user", "recipient", "subscriber"] },
-    { id: "preference", label: "user preferences", names: ["preference", "notification setting", "user setting", "subscription", "opt out"] },
+    { id: "preference", label: "user preferences", names: ["preference", "notification setting", "user setting", "subscription", "opt out", "preference store", "preference repository"] },
     { id: "template", label: "a template", names: ["template"] },
     { id: "queue", label: "a queue", names: ["queue", "broker", "message bus", "event bus", "outbox"] },
     { id: "delivery", label: "a delivery record", names: ["delivery", "delivery attempt", "delivery log", "delivery record", "delivery status", "notification log", "notification record"] }
@@ -114,7 +116,7 @@ export const notificationService: ProblemSpec = {
     { id: "enqueue", label: "queue a message", methods: ["enqueue", "publish", "queue|schedule|submit notification|message|delivery|job"] },
     { id: "render", label: "fill in a template", methods: ["render", "render|format|fill|compose|build template|message|body|content"] },
     { id: "preference", label: "check a preference", methods: ["is|can|has|get|find|check|filter|resolve preference|opted|subscribed|muted|enabled|setting"] },
-    { id: "dedupe", label: "recognise a duplicate", methods: ["dedupe", "deduplicate", "is|has|check|already|mark|find duplicate|sent|processed|seen|idempotency"] },
+    { id: "dedupe", label: "recognise a duplicate", methods: ["dedupe", "deduplicate", "is|has|check|already|mark|find|contain|exist duplicate|sent|processed|seen|idempotency|handled"] },
     { id: "retry", label: "retry a delivery", methods: ["retry", "reschedule", "should|schedule|next retry|backoff|attempt"] },
     { id: "track", label: "record what happened", methods: ["record|save|log|update|track|mark|get status|delivery|attempt|result|failed|delivered"] }
   ],
@@ -143,7 +145,11 @@ export const notificationService: ProblemSpec = {
       (graph) => {
         const found = [
           ...graph.withConcept("preference").map(({ name }) => name),
-          ...graph.providers("preference").map(({ component, method }) => `${component.name}.${method.name}()`)
+          ...graph.providers("preference").map(({ component, method }) => `${component.name}.${method.name}()`),
+          ...graph
+            .withConcept("recipient")
+            .filter((user) => fieldWords(user).some((word) => CHOICE.includes(word)))
+            .map(({ name }) => `${name} stores a choice`)
         ];
         return found.length > 0 ? passed(...found) : failed("Nothing stores or checks what the user wants to receive.");
       }
@@ -171,7 +177,7 @@ export const notificationService: ProblemSpec = {
         const records = graph.withConcept("delivery").map(({ name }) => name);
         const status = graph
           .withConcept("notification")
-          .filter(({ fields }) => fields.some((field) => toWords(field.name).includes("status")))
+          .filter(({ fields }) => fields.some((field) => toWords(field.name).some((word) => word === "status" || word === "state")))
           .map(({ name }) => `${name}.status`);
         const methods = graph.providers("track").map(({ component, method }) => `${component.name}.${method.name}()`);
         const found = [...records, ...status, ...methods];
@@ -237,14 +243,14 @@ export const notificationService: ProblemSpec = {
     needsFailurePlan(
       { id: "NS-F1", severity: "major", title: "A provider failure is handled", covers: ["NS-FR4", "NS-FS1"], suggestion: "Retry with growing delays, and consider a second provider." },
       {
-        when: ["provider|gateway|channel|vendor|send|delivery|smtp|email|sms|push|network fail|failure|failed|down|unavailable|error|timeout|slow|outage"],
+        kinds: ["dependency-failure"],
         accepts: ["retry-with-backoff", "fallback", "queue-for-later"],
         traps: { "retry-immediately": "Repeating at once adds load to a provider that is already in trouble." }
       }
     ),
     needsFailurePlan(
       { id: "NS-F2", severity: "major", title: "Exhausted retries are handled", covers: ["NS-FS2", "NS-INV3"], suggestion: "Move the message to a dead-letter queue where someone can see it." },
-      { when: ["retry|attempt|retries exhausted|exhaust|max|maximum|all|limit|every|run|final|permanently", "permanent|permanently|poison|undeliverable"], accepts: ["dead-letter", "manual-override", "fallback"] }
+      { kinds: ["retries-exhausted"], accepts: ["dead-letter", "manual-override", "fallback"] }
     ),
     custom(
       { id: "NS-F3", category: "failure-handling", severity: "critical", title: "Retries cannot send twice", covers: ["NS-D6", "NS-FR5"], suggestion: "Store a key for each message and channel, and check it before every attempt." },
@@ -277,9 +283,9 @@ export const notificationService: ProblemSpec = {
     custom(
       { id: "NS-F5", category: "failure-handling", severity: "minor", title: "An invalid address is not retried", covers: ["NS-FS3"], suggestion: "Treat it as a permanent failure and record it." },
       (graph) => {
-        const plans = failuresLike(graph, ["invalid|bad|wrong|unknown|expired|malformed|bounce|bounced|unreachable address|number|email|recipient|token|phone|contact|device"]);
+        const plans = failuresOf(graph, "invalid-input");
         if (plans.length === 0) {
-          return failed("The design treats every failure as temporary.", [], graph.design.failures.length > 0 ? "possible" : "definite");
+          return failed("The design treats every failure as temporary.");
         }
         const wrong = plans.filter(({ strategies }) => strategies.every((item) => item.startsWith("retry") || item === "ignore"));
         return wrong.length === 0
@@ -289,7 +295,7 @@ export const notificationService: ProblemSpec = {
     ),
     needsVariationPoint(
       { id: "NS-E1", severity: "major", title: "Channels can be added", covers: ["NS-FR6", "NS-EX1", "NS-D1"], suggestion: "Define a channel interface that every channel implements." },
-      { work: ["send"] }
+      { work: ["send"], concepts: ["channel"] }
     )
   ]
 };

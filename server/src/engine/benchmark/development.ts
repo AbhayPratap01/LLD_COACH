@@ -1,4 +1,5 @@
 import { abs, cls, design, ext, guard, iface, plan, rel, vary, type BenchmarkCase } from "./builder.js";
+import { DEVELOPMENT_ROUND_2 } from "./developmentRound2.js";
 
 /**
  * Designs that were used while the rules were written. Results on them show that the rules do
@@ -35,9 +36,9 @@ const lotLayered = design({
   `),
   concurrency: [guard("ParkingSpot", "in-memory-atomic")],
   failures: [
-    plan("The lot is full", "reject-with-error"),
-    plan("Card payment fails at the exit", "fallback", "manual-override"),
-    plan("The driver lost the ticket", "manual-override")
+    plan("capacity-exhausted", "The lot is full", "reject-with-error"),
+    plan("dependency-failure", "Card payment fails at the exit", "fallback", "manual-override"),
+    plan("missing-data", "The driver lost the ticket", "manual-override")
   ]
 });
 
@@ -75,9 +76,9 @@ const lotCompact = design({
   `),
   concurrency: [guard("Slot", "conditional-update")],
   failures: [
-    plan("No free slot for this vehicle", "reject-with-error"),
-    plan("Payment declined", "retry-with-backoff", "manual-override"),
-    plan("Missing ticket", "use-safe-default")
+    plan("capacity-exhausted", "No free slot for this vehicle", "reject-with-error"),
+    plan("dependency-failure", "Payment declined", "retry-with-backoff", "manual-override"),
+    plan("missing-data", "Missing ticket", "use-safe-default")
   ]
 });
 
@@ -104,7 +105,7 @@ const parkingLotCases: Omit<BenchmarkCase, "problemId">[] = [
       ],
       relations: rel("ParkingLot owns Floor\nFloor owns Spot\nParkingLot creates Ticket"),
       concurrency: [],
-      failures: [plan("Lot is full", "reject-with-error")]
+      failures: [plan("capacity-exhausted", "Lot is full", "reject-with-error")]
     }),
     expected: ["PL-S3", "PL-K1", "PL-F2", "PL-F3", "PL-E1", "PL-E2"]
   },
@@ -145,7 +146,7 @@ const parkingLotCases: Omit<BenchmarkCase, "problemId">[] = [
     design: vary(lotLayered, {
       unrelate: "ParkingLot uses FeeStrategy",
       relate: "ParkingLot uses HourlyFeeStrategy",
-      failures: [plan("The lot is full", "ignore"), plan("Payment fails", "fail-open")]
+      failures: [plan("capacity-exhausted", "The lot is full", "ignore"), plan("dependency-failure", "Payment fails", "fail-open")]
     }),
     expected: ["PL-C2", "PL-F1", "PL-F2", "PL-F3"]
   }
@@ -185,10 +186,10 @@ const bookingLayered = design({
   `),
   concurrency: [guard("ShowSeat", "conditional-update")],
   failures: [
-    plan("The user abandons the payment page", "expire-and-release"),
-    plan("The payment is declined", "expire-and-release"),
-    plan("The provider sends the same callback twice", "idempotency-key"),
-    plan("Payment succeeds after the hold expired", "compensate")
+    plan("abandoned", "The user abandons the payment page", "expire-and-release"),
+    plan("dependency-failure", "The payment is declined", "expire-and-release"),
+    plan("duplicate-event", "The provider sends the same callback twice", "idempotency-key"),
+    plan("late-event", "Payment succeeds after the hold expired", "compensate")
   ]
 });
 
@@ -220,9 +221,9 @@ const bookingConstraint = design({
   `),
   concurrency: [guard("SeatReservation", "unique-constraint")],
   failures: [
-    plan("Card charge fails", "compensate"),
-    plan("Duplicate payment event", "idempotency-key"),
-    plan("Late payment", "compensate")
+    plan("dependency-failure", "Card charge fails", "compensate"),
+    plan("duplicate-event", "Duplicate payment event", "idempotency-key"),
+    plan("late-event", "Late payment", "compensate")
   ]
 });
 
@@ -249,9 +250,9 @@ const movieCases: Omit<BenchmarkCase, "problemId">[] = [
       put: [cls("SeatHold", "showSeats: List<ShowSeat>, userId")],
       concurrency: [guard("SeatHoldService", "mutex")],
       failures: [
-        plan("The payment is declined", "reject-with-error"),
-        plan("The provider sends the same callback twice", "idempotency-key"),
-        plan("Payment arrives late", "compensate")
+        plan("dependency-failure", "The payment is declined", "reject-with-error"),
+        plan("duplicate-event", "The provider sends the same callback twice", "idempotency-key"),
+        plan("late-event", "Payment arrives late", "compensate")
       ]
     }),
     expected: ["MB-K1", "MB-F1"]
@@ -282,7 +283,7 @@ const movieCases: Omit<BenchmarkCase, "problemId">[] = [
       ],
       relations: rel("BookingService uses PaymentService\nBookingService creates Booking"),
       concurrency: [guard("BookingService.createBooking", "transaction")],
-      failures: [plan("Payment failed", "ignore")]
+      failures: [plan("dependency-failure", "Payment failed", "ignore")]
     }),
     expected: ["MB-R3", "MB-R4", "MB-R5", "MB-K1", "MB-F1", "MB-F2", "MB-F3", "MB-F4", "MB-E2"]
   },
@@ -293,8 +294,8 @@ const movieCases: Omit<BenchmarkCase, "problemId">[] = [
       put: [cls("Seat", "row, number, class, booking: Booking"), cls("Payment", "amount")],
       relate: "Booking extends Payment",
       failures: [
-        plan("The user abandons the payment page", "expire-and-release"),
-        plan("The payment is declined", "expire-and-release")
+        plan("abandoned", "The user abandons the payment page", "expire-and-release"),
+        plan("dependency-failure", "The payment is declined", "expire-and-release")
       ]
     }),
     expected: ["MB-C1", "MB-A1", "MB-F3", "MB-F4"]
@@ -327,9 +328,9 @@ const limiterStrategy = design({
   `),
   concurrency: [guard("ClientState", "per-key-lock")],
   failures: [
-    plan("A client has no rule", "use-safe-default"),
-    plan("The clock jumps backwards", "use-safe-default"),
-    plan("Idle clients fill the memory", "expire-and-release")
+    plan("missing-data", "A client has no rule", "use-safe-default"),
+    plan("clock-change", "The clock jumps backwards", "use-safe-default"),
+    plan("unused-state", "Idle clients fill the memory", "expire-and-release")
   ]
 });
 
@@ -352,7 +353,7 @@ const limiterPerClient = design({
     LimiterFactory uses Plan
   `),
   concurrency: [guard("RateLimiter", "in-memory-atomic")],
-  failures: [plan("Unknown client", "fallback"), plan("Time goes backwards", "use-safe-default")]
+  failures: [plan("missing-data", "Unknown client", "fallback"), plan("clock-change", "Time goes backwards", "use-safe-default")]
 });
 
 const rateLimiterCases: Omit<BenchmarkCase, "problemId">[] = [
@@ -370,7 +371,7 @@ const rateLimiterCases: Omit<BenchmarkCase, "problemId">[] = [
     design: vary(limiterStrategy, {
       put: [cls("RateLimiter", "states: Map<ClientId, ClientState>, rules: RuleProvider", "allow(clientId) > RateLimitAlgorithm")],
       concurrency: [guard("RateLimiter", "mutex")],
-      failures: [plan("A client has no rule", "use-safe-default"), plan("The clock jumps backwards", "use-safe-default")]
+      failures: [plan("missing-data", "A client has no rule", "use-safe-default"), plan("clock-change", "The clock jumps backwards", "use-safe-default")]
     }),
     expected: ["RL-K2", "RL-F1"]
   },
@@ -443,10 +444,10 @@ const notifyQueue = design({
   `),
   concurrency: [guard("DeliveryAttempt", "unique-constraint")],
   failures: [
-    plan("A provider is down", "retry-with-backoff", "fallback"),
-    plan("The same request arrives twice", "idempotency-key"),
-    plan("All retries failed", "dead-letter"),
-    plan("The phone number is invalid", "reject-with-error")
+    plan("dependency-failure", "A provider is down", "retry-with-backoff", "fallback"),
+    plan("duplicate-event", "The same request arrives twice", "idempotency-key"),
+    plan("retries-exhausted", "All retries failed", "dead-letter"),
+    plan("invalid-input", "The phone number is invalid", "reject-with-error")
   ]
 });
 
@@ -479,9 +480,9 @@ const notifyOutbox = design({
   `),
   concurrency: [guard("Message", "row-lock")],
   failures: [
-    plan("Gateway timeout", "retry-with-backoff"),
-    plan("Maximum attempts reached", "dead-letter"),
-    plan("Email address bounced", "dead-letter")
+    plan("dependency-failure", "Gateway timeout", "retry-with-backoff"),
+    plan("retries-exhausted", "Maximum attempts reached", "dead-letter"),
+    plan("invalid-input", "Email address bounced", "dead-letter")
   ]
 });
 
@@ -494,9 +495,9 @@ const notificationCases: Omit<BenchmarkCase, "problemId">[] = [
     design: vary(notifyQueue, {
       concurrency: [guard("DeliveryAttempt", "row-lock")],
       failures: [
-        plan("A provider is down", "retry-with-backoff"),
-        plan("All retries failed", "dead-letter"),
-        plan("The phone number is invalid", "reject-with-error")
+        plan("dependency-failure", "A provider is down", "retry-with-backoff"),
+        plan("retries-exhausted", "All retries failed", "dead-letter"),
+        plan("invalid-input", "The phone number is invalid", "reject-with-error")
       ]
     }),
     expected: ["NS-R5", "NS-F3"]
@@ -524,7 +525,7 @@ const notificationCases: Omit<BenchmarkCase, "problemId">[] = [
         NotificationService uses Template
       `),
       concurrency: [],
-      failures: [plan("Provider is down", "retry-immediately")]
+      failures: [plan("dependency-failure", "Provider is down", "retry-immediately")]
     }),
     expected: ["NS-S1", "NS-A1", "NS-R5", "NS-M1", "NS-K1", "NS-F1", "NS-F2", "NS-F3", "NS-F4", "NS-F5"]
   },
@@ -543,7 +544,7 @@ const notificationCases: Omit<BenchmarkCase, "problemId">[] = [
       ],
       relations: rel("NotificationService uses Twilio\nNotificationService creates Notification"),
       concurrency: [],
-      failures: [plan("Sending fails", "retry-with-backoff")]
+      failures: [plan("dependency-failure", "Sending fails", "retry-with-backoff")]
     }),
     expected: ["NS-S3", "NS-C1", "NS-R5", "NS-K1", "NS-F2", "NS-F3", "NS-F4", "NS-F5", "NS-E1"]
   },
@@ -575,5 +576,6 @@ export const DEVELOPMENT_CASES: BenchmarkCase[] = [
   ...forProblem("parking-lot", parkingLotCases),
   ...forProblem("movie-ticket-booking", movieCases),
   ...forProblem("rate-limiter", rateLimiterCases),
-  ...forProblem("notification-service", notificationCases)
+  ...forProblem("notification-service", notificationCases),
+  ...DEVELOPMENT_ROUND_2
 ];

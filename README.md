@@ -1,8 +1,10 @@
 # LLD Coach
 
-[![CI](https://github.com/AbhayPratap01/LLD_COUCH/actions/workflows/ci.yml/badge.svg)](https://github.com/AbhayPratap01/LLD_COUCH/actions/workflows/ci.yml)
+[![CI](https://github.com/AbhayPratap01/LLD_COACH/actions/workflows/ci.yml/badge.svg)](https://github.com/AbhayPratap01/LLD_COACH/actions/workflows/ci.yml)
 
 Practise low-level design the way you practise coding problems: choose a problem, write your design, get scored feedback, and improve it in the next attempt.
+
+**[Try the live demo](https://lld-coach-aa4y.onrender.com/)**. It runs on a free server, so the first load can take about a minute. The demo uses rule-based feedback, and its history resets when the server restarts.
 
 ![Dashboard with recent attempts](screenshots/dashboard.png)
 
@@ -23,8 +25,8 @@ Practise low-level design the way you practise coding problems: choose a problem
 You need Node.js 22.12 or later. No database or API key is required.
 
 ```bash
-git clone https://github.com/AbhayPratap01/LLD_COUCH.git
-cd LLD_COUCH
+git clone https://github.com/AbhayPratap01/LLD_COACH.git
+cd LLD_COACH
 npm run setup
 npm run build
 npm start

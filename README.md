@@ -14,6 +14,7 @@ Practise low-level design the way you practise coding problems: choose a problem
 - **Structured answers**: assumptions, classes, relationships and reasoning
 - **Feedback with evidence**: a score, a concern and a suggestion for each criterion
 - **Two evaluators**: an optional AI review, and built-in rules that always work
+- **[Design evaluation engine](docs/evaluation-engine/README.md)**: 81 problem-specific rules for four problems, measured against a benchmark (API and command line)
 - **Drafts and history**: continue a draft, retry a failed evaluation, or start a new attempt from an earlier design
 
 | Write a design | Read the feedback |
@@ -74,6 +75,7 @@ Attempt routes need an `X-Learner-Id` header, a random ID that the client create
 |---|---|---|
 | GET | `/api/problems` | List problems |
 | GET | `/api/problems/:id` | Get one problem |
+| POST | `/api/problems/:id/design-evaluations` | Evaluate a structured design with the rule engine |
 | GET | `/api/attempts` | Get your history with evaluations |
 | POST | `/api/attempts` | Start an attempt |
 | GET | `/api/attempts/:id` | Get one attempt |
@@ -90,11 +92,12 @@ Attempt routes need an `X-Learner-Id` header, a random ID that the client create
 npm run check   # types, lint, tests and builds
 ```
 
-The 50 server tests cover the domain rules, both evaluators, the AI client, the HTTP API and both storage options. CI runs them against a real MongoDB. Locally, the three MongoDB tests are skipped unless `TEST_MONGODB_URI` is set.
+The server tests cover the domain rules, the evaluation engine and its benchmark, both text evaluators, the AI client, the HTTP API and both storage options. CI runs them against a real MongoDB. Locally, the three MongoDB tests are skipped unless `TEST_MONGODB_URI` is set.
 
 ## Limits
 
-- The rules check coverage and structure. They cannot judge whether a design is good.
+- For text answers, the rules check coverage and structure only. They cannot judge whether a design is good.
+- The evaluation engine needs structured input, and the app has no form for it yet. Its [limitations](docs/evaluation-engine/README.md#limitations) are documented with its error rates.
 - The AI client is tested against a local stand-in server, not a paid provider.
 - There are no accounts. History belongs to one browser, and the learner ID is not a login.
 - Designs are text only; there is no diagram editor.

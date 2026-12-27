@@ -27,6 +27,7 @@ export class DesignGraph {
   private readonly parents = new Map<string, { component: Component; type: "implements" | "extends" }[]>();
   private readonly conceptByComponent = new Map<string, string>();
   private readonly providersByCapability = new Map<string, Provider[]>();
+  private readonly capabilitiesByComponent = new Map<string, string[]>();
 
   constructor(
     readonly design: Design,
@@ -61,9 +62,7 @@ export class DesignGraph {
   }
 
   capabilitiesOf(component: Component): string[] {
-    return this.capabilities
-      .filter(({ id }) => this.providers(id).some((provider) => provider.component === component))
-      .map(({ id }) => id);
+    return this.capabilitiesByComponent.get(component.name) ?? [];
   }
 
   /** False when neither the name nor a method says what the component is for. */
@@ -173,20 +172,25 @@ export class DesignGraph {
           .map((method) => ({ component, method, delegated: false }))
       );
 
-      for (const provider of found) {
-        // A facade often repeats a method without saying that it forwards the call. If it
-        // depends on another provider of the same capability, assume that it does.
-        provider.delegated =
-          Boolean(provider.method.delegatesTo) ||
-          this.dependencies.some(
+      // A facade often repeats a method without saying that it forwards the call. If it
+      // depends on another provider of the same capability, assume that it does.
+      const owners = new Set(found.map(({ component }) => component));
+      const facades = new Set(
+        this.dependencies
+          .filter(
             ({ from, to, creates }) =>
-              !creates &&
-              from === provider.component &&
-              found.some((other) => other.component === to || this.ancestorsOf(to).includes(other.component))
-          );
+              !creates && owners.has(from) && [to, ...this.ancestorsOf(to)].some((item) => item !== from && owners.has(item))
+          )
+          .map(({ from }) => from)
+      );
+      for (const provider of found) {
+        provider.delegated = Boolean(provider.method.delegatesTo) || facades.has(provider.component);
       }
 
       this.providersByCapability.set(id, found);
+      for (const { name } of owners) {
+        this.capabilitiesByComponent.set(name, [...(this.capabilitiesByComponent.get(name) ?? []), id]);
+      }
     }
   }
 }

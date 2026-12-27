@@ -23,7 +23,6 @@ const SIZE_WORDS = ["type", "size", "kind", "category"];
 export const parkingLot: ProblemSpec = {
   problemId: "parking-lot",
   title: "Parking Lot",
-  prefix: "PL",
 
   functional: [
     { id: "PL-FR1", text: "Support multiple floors" },

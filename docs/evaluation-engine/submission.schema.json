@@ -1,0 +1,254 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "deployment": {
+      "type": "string",
+      "enum": [
+        "single-process",
+        "multi-instance"
+      ]
+    },
+    "assumptions": {
+      "default": [],
+      "maxItems": 30,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      }
+    },
+    "components": {
+      "minItems": 1,
+      "maxItems": 60,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,79}$"
+          },
+          "kind": {
+            "default": "class",
+            "type": "string",
+            "enum": [
+              "class",
+              "abstract",
+              "interface",
+              "enum",
+              "external"
+            ]
+          },
+          "responsibility": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "fields": {
+            "default": [],
+            "maxItems": 40,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,79}$"
+                },
+                "type": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 120
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "methods": {
+            "default": [],
+            "maxItems": 40,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,79}$"
+                },
+                "params": {
+                  "default": [],
+                  "maxItems": 12,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                },
+                "delegatesTo": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,79}$"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "relations": {
+      "default": [],
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,79}$"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,79}$"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "owns",
+              "uses",
+              "creates",
+              "implements",
+              "extends"
+            ]
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "type"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "concurrency": {
+      "default": [],
+      "maxItems": 30,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "protects": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 161
+          },
+          "mechanism": {
+            "type": "string",
+            "enum": [
+              "none",
+              "concurrent-collection",
+              "mutex",
+              "per-key-lock",
+              "in-memory-atomic",
+              "single-consumer",
+              "transaction",
+              "serializable-transaction",
+              "row-lock",
+              "conditional-update",
+              "optimistic-version",
+              "unique-constraint",
+              "distributed-lock"
+            ]
+          }
+        },
+        "required": [
+          "protects",
+          "mechanism"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "failures": {
+      "default": [],
+      "maxItems": 40,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "capacity-exhausted",
+              "dependency-failure",
+              "retries-exhausted",
+              "invalid-input",
+              "missing-data",
+              "duplicate-event",
+              "late-event",
+              "abandoned",
+              "unused-state",
+              "clock-change",
+              "other"
+            ]
+          },
+          "when": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "strategies": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "ignore",
+                "reject-with-error",
+                "retry-immediately",
+                "retry-with-backoff",
+                "fallback",
+                "use-safe-default",
+                "expire-and-release",
+                "compensate",
+                "idempotency-key",
+                "queue-for-later",
+                "dead-letter",
+                "manual-override",
+                "fail-open",
+                "fail-closed"
+              ]
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "when",
+          "strategies"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "deployment",
+    "components"
+  ],
+  "additionalProperties": false
+}

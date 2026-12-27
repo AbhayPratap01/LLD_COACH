@@ -44,6 +44,8 @@ The rules live in `Attempt`, not in the controllers, so no route can skip them. 
 
 **Anonymous learner ID.** The browser creates a random ID, and the server returns 404 for other learners' attempts. This keeps visitors apart without a sign-up form. It is not authentication: anyone who has the ID can use it.
 
+**A separate engine for structured designs.** The text rules cannot tell a good design from a long one. The [evaluation engine](docs/evaluation-engine/README.md) takes structured input, has its own rules for each problem, and publishes its error rates. It is a pure module: it does not know about HTTP, storage or attempts.
+
 ## If this grew
 
 - Real accounts, to use history on several devices

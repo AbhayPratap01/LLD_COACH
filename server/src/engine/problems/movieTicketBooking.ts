@@ -28,7 +28,6 @@ const EXPIRY = ["expire", "expiry", "expiration", "ttl", "until", "deadline", "t
 export const movieTicketBooking: ProblemSpec = {
   problemId: "movie-ticket-booking",
   title: "Movie Ticket Booking",
-  prefix: "MB",
 
   functional: [
     { id: "MB-FR1", text: "Browse movies and shows" },

@@ -25,7 +25,6 @@ const KEYED = ["map", "dictionary", "dict", "cache", "hashmap", "table"];
 export const rateLimiter: ProblemSpec = {
   problemId: "rate-limiter",
   title: "Rate Limiter",
-  prefix: "RL",
 
   functional: [
     { id: "RL-FR1", text: "Limit requests per client" },

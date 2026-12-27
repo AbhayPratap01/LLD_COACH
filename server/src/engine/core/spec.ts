@@ -70,7 +70,6 @@ export interface Decision extends SpecItem {
 export interface ProblemSpec {
   problemId: string;
   title: string;
-  prefix: string;
   functional: SpecItem[];
   nonFunctional: SpecItem[];
   invariants: SpecItem[];

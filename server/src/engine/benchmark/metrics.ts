@@ -1,4 +1,5 @@
 import { evaluateDesign, findSpec, parseDesign, type EvaluationReport } from "../index.js";
+import type { Certainty } from "../core/spec.js";
 import type { BenchmarkCase } from "./builder.js";
 
 export interface CaseResult {
@@ -85,6 +86,16 @@ export function measure(results: CaseResult[]): Metrics {
     falsePositiveRate: ratio(fp, fp + tn),
     designsWithFalsePositive: results.filter((item) => item.falsePositives.length > 0).length
   };
+}
+
+/** Precision of the findings with one level of certainty. */
+export function precisionFor(results: CaseResult[], certainty: Certainty): { right: number; raised: number } {
+  const raised = results.flatMap((item) =>
+    item.report.findings
+      .filter((finding) => finding.certainty === certainty)
+      .map((finding) => item.truePositives.includes(finding.ruleId))
+  );
+  return { right: raised.filter(Boolean).length, raised: raised.length };
 }
 
 /** With small samples, a plain percentage hides how uncertain it is. */

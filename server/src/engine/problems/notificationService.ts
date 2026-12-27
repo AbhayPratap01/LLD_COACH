@@ -48,7 +48,6 @@ function deduplication(graph: DesignGraph): string[] {
 export const notificationService: ProblemSpec = {
   problemId: "notification-service",
   title: "Notification Service",
-  prefix: "NS",
 
   functional: [
     { id: "NS-FR1", text: "Send email, SMS and push notifications" },

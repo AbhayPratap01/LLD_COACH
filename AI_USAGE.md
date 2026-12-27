@@ -13,4 +13,6 @@ AI tools were used as an engineering assistant on this project.
 - Split the client into components, added four problems, and added API, storage and AI client tests
 - Rewrote the documentation
 
+**December 2026, evaluation engine.** An AI coding assistant wrote the specifications, rules, benchmark designs, labels, tests and documentation, following a brief from the project owner. The labels have not been checked by an independent reviewer.
+
 The changes were checked with type checking, linting, automated tests and a browser run of the full learner flow.

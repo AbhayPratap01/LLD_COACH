@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
 import { createContainer } from "../config/container.js";
 import { seedProblems } from "../config/seedProblems.js";
+import { DEVELOPMENT_CASES } from "../engine/benchmark/development.js";
 import type { AIClient } from "../evaluators/AIClient.js";
 import { aiResponse, DESIGN, LEARNER, OTHER_LEARNER } from "./helpers.js";
 
@@ -170,5 +171,24 @@ describe("API", () => {
 
     expect(statuses.slice(0, 10).every((status) => status === 404)).toBe(true);
     expect(statuses[10]).toBe(429);
+  });
+
+  it("evaluates a structured design without storing it", async () => {
+    const problems = (await request(context.app).get("/api/problems")).body.data as { id: string; slug: string }[];
+    const idOf = (slug: string) => problems.find((problem) => problem.slug === slug)!.id;
+    const evaluate = (slug: string, body: object) =>
+      request(context.app).post(`/api/problems/${idOf(slug)}/design-evaluations`).send(body);
+    const { design } = DEVELOPMENT_CASES.find(({ id }) => id === "PL-06")!;
+
+    const good = await evaluate("parking-lot", design);
+    expect(good.status).toBe(200);
+    expect(good.body.data).toMatchObject({ problemId: "parking-lot", verdict: "needs-work", score: 59 });
+    expect(good.body.data.findings.map(({ ruleId }: { ruleId: string }) => ruleId)).toEqual(["PL-K1", "PL-R6"]);
+
+    const bad = await evaluate("parking-lot", { ...design, components: [] });
+    expect(bad.status).toBe(400);
+    expect(bad.body.issues.length).toBeGreaterThan(0);
+
+    expect((await evaluate("splitwise", design)).status).toBe(404);
   });
 });

@@ -1,19 +1,22 @@
-import dotenv from "dotenv";
+import "dotenv/config";
+import mongoose from "mongoose";
+
+import { MongoProblemRepository } from "../repositories/MongoProblemRepository.js";
 import { connectDatabase } from "./database.js";
+import { loadConfig } from "./env.js";
 import { seedProblems } from "./seedProblems.js";
 
-dotenv.config();
-
 async function seed(): Promise<void> {
-  try {
-    await connectDatabase();
-    await seedProblems();
+  const { mongoUri } = loadConfig();
+  if (!mongoUri) throw new Error("MONGODB_URI is not defined.");
 
-    process.exit(0);
-  } catch (error) {
-    console.error("Seeding failed:", error);
-    process.exit(1);
-  }
+  await connectDatabase(mongoUri);
+  const count = await seedProblems(new MongoProblemRepository());
+  console.log(`Seeded ${count} problems.`);
+  await mongoose.disconnect();
 }
 
-seed();
+seed().catch((error) => {
+  console.error("Seeding failed:", error);
+  process.exit(1);
+});

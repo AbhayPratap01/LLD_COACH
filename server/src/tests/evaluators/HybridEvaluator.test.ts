@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Evaluation } from "../domain/Evaluation.js";
-import type { Problem } from "../domain/Problem.js";
-import type { Submission } from "../domain/Submission.js";
-import type { Evaluator } from "../evaluators/Evaluator.js";
-import { HybridEvaluator } from "../evaluators/HybridEvaluator.js";
+import type { Evaluation } from "../../domain/Evaluation.js";
+import type { Problem } from "../../domain/Problem.js";
+import type { Submission } from "../../domain/Submission.js";
+import type { Evaluator } from "../../evaluators/Evaluator.js";
+import { HybridEvaluator } from "../../evaluators/HybridEvaluator.js";
 
 const problem = {} as Problem;
 const submission = {} as Submission;
@@ -14,6 +14,7 @@ function makeEvaluation(
   return {
     id: `evaluation-${score}`,
     attemptId: "attempt-1",
+    source: "rules",
     overallScore: score,
     criteria: [],
     strengths: [],

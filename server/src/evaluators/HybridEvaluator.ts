@@ -37,9 +37,10 @@ export class HybridEvaluator implements Evaluator {
         submission,
         attemptId
       );
-    } catch {
+    } catch (error) {
       console.warn(
-        "AI evaluation failed. Falling back to rule-based evaluation."
+        "AI evaluation failed. Falling back to rule-based evaluation:",
+        error instanceof Error ? error.message : error
       );
 
       return ruleBasedEvaluation;

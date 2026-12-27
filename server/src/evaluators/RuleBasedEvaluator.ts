@@ -4,6 +4,20 @@ import type { EvaluationCriterion } from "../domain/Evaluation.js";
 import { Submission } from "../domain/Submission.js";
 import type { Evaluator } from "./Evaluator.js";
 
+/** Words that say little about the domain, such as "support" in "Support multiple floors". */
+const GENERIC_WORDS = new Set([
+  "support", "multiple", "different", "allow", "show", "track", "accept",
+  "handle", "create", "generate", "calculate", "assign", "display", "return",
+  "appropriate", "available", "types", "with", "from", "when", "that", "between"
+]);
+
+const RELATIONSHIP =
+  /\b(?:has|have|contains?|owns?|uses?|depends? on|manages?|controls?|assigns?|assigned to|composes?|extends?|implements?|implemented by|inherits? from|belongs? to|associated with|creates?|issues?|receives?|holds?|references?|calls?|notifies|delegates? to|is an?)\b|->|→|--/gi;
+
+/**
+ * Checks structure and coverage with simple, repeatable rules.
+ * It cannot judge whether a design is good, so its confidence is kept low.
+ */
 export class RuleBasedEvaluator implements Evaluator {
   async evaluate(
     problem: Problem,
@@ -28,7 +42,8 @@ export class RuleBasedEvaluator implements Evaluator {
       strengths: this.getStrengths(criteria),
       improvements: this.getImprovements(criteria),
       summary: this.generateSummary(overallScore),
-      confidence: 1,
+      source: "rules",
+      confidence: 0.5,
       evaluatedAt: new Date(),
     });
   }
@@ -74,24 +89,19 @@ export class RuleBasedEvaluator implements Evaluator {
         .toLowerCase()
         .split(/\s+/)
         .map((word) => word.replace(/[^a-z0-9]/g, ""))
-        .filter((word) => word.length > 3);
+        .filter((word) => word.length > 2 && !GENERIC_WORDS.has(word))
+        // "tickets" should match "ticket".
+        .map((word) => (word.length > 3 ? word.replace(/s$/, "") : word));
 
       if (keywords.length === 0) {
         return false;
       }
 
-      /*
-       * A requirement is considered potentially addressed when at least
-       * one meaningful keyword from the requirement appears in the
-       * learner's submission.
-       *
-       * This is intentionally lightweight because a rule-based evaluator
-       * should provide signals, not pretend to understand every valid
-       * design.
-       */
-      return keywords.some((keyword) =>
-        combinedContent.includes(keyword)
-      );
+      // At least half of the requirement's own words must appear. This gives a
+      // signal; it does not claim to understand every valid design.
+      const found = keywords.filter((keyword) => combinedContent.includes(keyword));
+
+      return found.length >= keywords.length / 2;
     });
 
     const percentage =
@@ -249,30 +259,8 @@ export class RuleBasedEvaluator implements Evaluator {
   ): void {
     const relationshipText = submission.content.relationships.trim();
 
-    const relationshipLines = relationshipText
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean);
-
-    /*
-     * Besides line-based relationships, recognise common relationship
-     * notation inside prose.
-     *
-     * Examples:
-     *   ParkingLot has many ParkingSpots
-     *   Vehicle is assigned to ParkingSpot
-     *   ElevatorController manages Elevator
-     *   PaymentStrategy -> implemented by CardPayment
-     */
-    const proseRelationshipMatches =
-      relationshipText.match(
-        /\b(?:has|have|contains|owns|uses|depends on|manages|controls|contains|assigns|assigned to|composes|extends|implements|inherits from|belongs to|associated with)\b/gi
-      ) ?? [];
-
-    const relationshipCount = Math.max(
-      relationshipLines.length,
-      proseRelationshipMatches.length
-    );
+    // Text that never relates one object to another does not count.
+    const relationshipCount = (relationshipText.match(RELATIONSHIP) ?? []).length;
 
     const score = Math.min(15, relationshipCount * 3);
 
@@ -371,7 +359,7 @@ export class RuleBasedEvaluator implements Evaluator {
 
   private generateSummary(score: number): string {
     if (score >= 85) {
-      return "Strong structured submission with good coverage of the basic evaluation checks.";
+      return "The submission passes most of the structural checks.";
     }
 
     if (score >= 70) {

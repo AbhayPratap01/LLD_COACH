@@ -72,7 +72,7 @@ describe("RuleBasedEvaluator", () => {
     expect(evaluation).toBeDefined();
     expect(evaluation.overallScore).toBeGreaterThan(0);
     expect(evaluation.criteria.length).toBeGreaterThan(0);
-    expect(evaluation.confidence).toBe(1);
+    expect(evaluation.confidence).toBeLessThan(1);
   });
 
   it("detects an incomplete submission", async () => {

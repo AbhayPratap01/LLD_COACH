@@ -24,6 +24,14 @@ export class MongoEvaluationRepository
     return this.toDomain(document);
   }
 
+  async findByAttemptIds(attemptIds: string[]): Promise<Evaluation[]> {
+    const documents = await EvaluationModel.find({
+      attemptId: { $in: attemptIds }
+    }).lean();
+
+    return documents.map((document) => this.toDomain(document));
+  }
+
   async save(
     evaluation: Evaluation
   ): Promise<Evaluation> {
@@ -34,6 +42,7 @@ export class MongoEvaluationRepository
         },
         {
           attemptId: evaluation.attemptId,
+          source: evaluation.source,
           overallScore: evaluation.overallScore,
           criteria: evaluation.criteria,
           strengths: evaluation.strengths,
@@ -44,7 +53,7 @@ export class MongoEvaluationRepository
         },
         {
           upsert: true,
-          new: true,
+          returnDocument: "after",
           setDefaultsOnInsert: true
         }
       ).lean();
@@ -72,6 +81,7 @@ export class MongoEvaluationRepository
     return new Evaluation({
       id: document._id.toString(),
       attemptId: document.attemptId,
+      source: document.source,
       overallScore: document.overallScore,
       criteria,
       strengths: document.strengths,

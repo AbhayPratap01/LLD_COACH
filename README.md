@@ -1,123 +1,102 @@
 # LLD Coach
 
-LLD Coach is a lightweight Low-Level Design practice platform that helps learners solve LLD problems, submit their designs, receive structured feedback, review previous attempts, and try again.
+[![CI](https://github.com/AbhayPratap01/LLD_COUCH/actions/workflows/ci.yml/badge.svg)](https://github.com/AbhayPratap01/LLD_COUCH/actions/workflows/ci.yml)
 
-The core learner journey is:
+Practise low-level design the way you practise coding problems: choose a problem, write your design, get scored feedback, and improve it in the next attempt.
 
-> Choose Problem → Think / Design → Submit → Get Feedback → Review → Try Again
+![Dashboard with recent attempts](screenshots/dashboard.png)
 
-## Features
+## What it does
 
-- LLD problem catalogue
-- Attempt-based practice workflow
-- Structured design submission
-- Assumptions, classes, relationships, and design reasoning
-- Deterministic rule-based evaluation
-- AI evaluation abstraction
-- Hybrid AI + rule-based fallback
-- Rubric-based scoring
-- Evidence-based feedback
-- Actionable improvement suggestions
-- Attempt history
-- Review previous submissions
-- Retry previous problems
-- Backend unit tests
+- **Eight problems**, from Tic-Tac-Toe to Movie Ticket Booking, each with clear requirements
+- **Structured answers**: assumptions, classes, relationships and reasoning
+- **Feedback with evidence**: a score, a concern and a suggestion for each criterion
+- **Two evaluators**: an optional AI review, and built-in rules that always work
+- **Drafts and history**: continue a draft, retry a failed evaluation, or start a new attempt from an earlier design
 
----
+| Write a design | Read the feedback |
+|---|---|
+| ![Design editor](screenshots/designing-problem.png) | ![Design review](screenshots/evaluation.png) |
 
-## Tech Stack
+## Run it
 
-### Frontend
+You need Node.js 22.12 or later. No database or API key is required.
 
-- React
-- TypeScript
-- Vite
+```bash
+git clone https://github.com/AbhayPratap01/LLD_COUCH.git
+cd LLD_COUCH
+npm run setup
+npm run build
+npm start
+```
 
-### Backend
+Open http://localhost:5000. Without a database, attempts are kept in memory and lost on restart.
 
-- Node.js
-- Express
-- TypeScript
+To keep data or turn on AI review, copy `server/.env.example` to `server/.env` and fill it in:
 
-### Database
+| Variable | Purpose |
+|---|---|
+| `MONGODB_URI` | Stores problems, attempts and evaluations in MongoDB |
+| `AI_API_KEY`, `AI_MODEL` | Turn on AI review |
+| `AI_BASE_URL` | Any OpenAI-compatible chat completions API |
 
-- MongoDB
-- Mongoose
+For development, run `npm run dev` in `server` and in `client`. The client forwards `/api` to port 5000.
 
-### Architecture
+To deploy it as one service on Render, create a Blueprint from [`render.yaml`](render.yaml).
 
-- Modular monolith
-- Domain-oriented design
-- Service layer
-- Repository pattern
-- Strategy-based evaluator abstraction
+## How it works
 
----
+```mermaid
+flowchart LR
+    UI[React client] --> API[Express API]
+    API --> S[AttemptService]
+    S --> R[(Repositories:<br/>MongoDB or memory)]
+    S --> H[HybridEvaluator]
+    H --> AI[AIEvaluator]
+    H --> RB[RuleBasedEvaluator]
+    AI -. on any failure .-> RB
+```
 
-## Product Walkthrough
+- `Attempt` controls its own states: draft, submitted, evaluating, completed or failed. Invalid moves are rejected.
+- Evaluators share one interface. If the AI times out or returns something invalid, the learner still gets the rule-based result, and the page shows which one was used.
+- AI output is never trusted. It must match a schema and the rubric, and the server adds up the total itself.
+- Two evaluation requests at the same moment cannot both run, because an attempt is claimed atomically.
 
-LLD Coach is designed around a simple iterative learning workflow:
+[DESIGN.md](DESIGN.md) explains the decisions and trade-offs.
 
-**Choose Problem → Design → Submit → Get Feedback → Review → Try Again**
+## API
 
-### Dashboard
+Attempt routes need an `X-Learner-Id` header, a random ID that the client creates.
 
-The dashboard provides a focused entry point for LLD practice and shows the learner's recent attempts and progress.
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/problems` | List problems |
+| GET | `/api/problems/:id` | Get one problem |
+| GET | `/api/attempts` | Get your history with evaluations |
+| POST | `/api/attempts` | Start an attempt |
+| GET | `/api/attempts/:id` | Get one attempt |
+| PUT | `/api/attempts/:id/submission` | Save a draft |
+| POST | `/api/attempts/:id/submit` | Lock the design |
+| POST | `/api/attempts/:id/evaluate` | Evaluate, or retry after a failure |
+| GET | `/api/attempts/:id/evaluation` | Get the evaluation |
 
-![LLD Coach Dashboard](screenshots/dashboard.png)
+`GET /api/health` reports the storage and evaluator in use.
 
-### 1. Choose a Problem
+## Tests
 
-Learners can choose from LLD problems with difficulty levels and clearly defined requirements.
+```bash
+npm run check   # types, lint, tests and builds
+```
 
-![Choose a Problem](screenshots/choosing-problem.png)
+The 50 server tests cover the domain rules, both evaluators, the AI client, the HTTP API and both storage options. CI runs them against a real MongoDB. Locally, the three MongoDB tests are skipped unless `TEST_MONGODB_URI` is set.
 
-### 2. Design & Submit
+## Limits
 
-Each problem provides the requirements alongside structured sections for the learner to explain their assumptions, classes/interfaces, relationships, and design reasoning.
+- The rules check coverage and structure. They cannot judge whether a design is good.
+- The AI client is tested against a local stand-in server, not a paid provider.
+- There are no accounts. History belongs to one browser, and the learner ID is not a login.
+- Designs are text only; there is no diagram editor.
 
-![Design a Solution](screenshots/designing-problem.png)
+## More
 
-### 3. Evaluation & Feedback
-
-After submission, the learner receives structured feedback based on the evaluation rubric, including evidence and scores for individual criteria.
-
-![Evaluation Overview](screenshots/Evaluation.png)
-
-![Evaluation Breakdown](screenshots/Evaluation2.png)
-
-### 4. Review & History
-
-Previous attempts are preserved so learners can review their feedback and compare their progress across attempts.
-
-![Attempt History](screenshots/History.png)
-
-## Architecture
-
-```text
-                    React Frontend
-                          |
-                          v
-                    Express API
-                          |
-                          v
-                     Controllers
-                          |
-                          v
-                       Services
-                          |
-             +------------+------------+
-             |                         |
-             v                         v
-        Repositories                Evaluator
-             |                         |
-             v                 +-------+-------+
-          MongoDB              |       |       |
-                               v       v       v
-                           RuleBased   AI    Hybrid
-                                      |        |
-                                      v        |
-                                  AIClient     |
-                                      |        |
-                                      v        |
-                                  MockAIClient+
+[Design decisions](DESIGN.md) · [Research](RESEARCH.md) · [How AI tools were used](AI_USAGE.md)

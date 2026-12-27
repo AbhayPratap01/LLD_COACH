@@ -23,8 +23,6 @@ export interface AttemptDocument extends Document {
     submittedAt?: Date;
   };
 
-  evaluationId?: string;
-
   startedAt: Date;
   submittedAt?: Date;
 }
@@ -100,10 +98,6 @@ const attemptSchema = new Schema<AttemptDocument>(
 
     submission: {
       type: submissionSchema
-    },
-
-    evaluationId: {
-      type: String
     },
 
     startedAt: {

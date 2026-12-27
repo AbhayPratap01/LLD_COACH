@@ -7,9 +7,13 @@ export interface EvaluationCriterion {
   suggestion: string;
 }
 
+/** Which evaluator produced the result, so the learner can judge how far to trust it. */
+export type EvaluationSource = "ai" | "rules";
+
 export interface EvaluationProps {
   id: string;
   attemptId: string;
+  source?: EvaluationSource;
   overallScore: number;
   criteria: EvaluationCriterion[];
   strengths: string[];
@@ -22,6 +26,7 @@ export interface EvaluationProps {
 export class Evaluation {
   public readonly id: string;
   public readonly attemptId: string;
+  public readonly source: EvaluationSource;
   public readonly overallScore: number;
   public readonly criteria: EvaluationCriterion[];
   public readonly strengths: string[];
@@ -33,6 +38,7 @@ export class Evaluation {
   constructor(props: EvaluationProps) {
     this.id = props.id;
     this.attemptId = props.attemptId;
+    this.source = props.source ?? "rules";
     this.overallScore = props.overallScore;
     this.criteria = props.criteria;
     this.strengths = props.strengths;

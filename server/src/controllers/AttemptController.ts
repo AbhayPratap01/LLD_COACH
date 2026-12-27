@@ -1,205 +1,72 @@
-import { Request, Response } from "express";
-import {
-  AttemptService,
-  SaveSubmissionInput
-} from "../services/AttemptService.js";
+import type { Request, Response } from "express";
+import { z } from "zod";
 
+import { ValidationError } from "../errors.js";
+import type { AttemptService } from "../services/AttemptService.js";
+
+const MAX_FIELD_LENGTH = 8_000;
+const field = z.string().max(MAX_FIELD_LENGTH);
+
+const createSchema = z.object({ problemId: z.string().min(1).max(100) });
+const submissionSchema = z.object({
+  assumptions: field,
+  classes: field,
+  relationships: field,
+  reasoning: field
+});
+
+function parse<T>(schema: z.ZodType<T>, body: unknown): T {
+  const result = schema.safeParse(body);
+
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    throw new ValidationError(`${issue?.path.join(".") || "body"}: ${issue?.message}`);
+  }
+
+  return result.data;
+}
+
+/** Translates HTTP to service calls. Errors go to the shared error handler. */
 export class AttemptController {
-  constructor(
-    private readonly attemptService: AttemptService
-  ) {}
+  constructor(private readonly attemptService: AttemptService) {}
 
-  create = async (
-    req: Request,
-    res: Response
-  ): Promise<void> => {
-    try {
-      const { learnerId, problemId } = req.body;
-
-      if (!learnerId || !problemId) {
-        res.status(400).json({
-          success: false,
-          message: "learnerId and problemId are required."
-        });
-        return;
-      }
-
-      const attempt =
-        await this.attemptService.createAttempt({
-          learnerId,
-          problemId
-        });
-
-      res.status(201).json({
-        success: true,
-        data: attempt
-      });
-    } catch (error) {
-      console.error(error);
-
-      res.status(400).json({
-        success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Failed to create attempt."
-      });
-    }
+  create = async (req: Request, res: Response): Promise<void> => {
+    const { problemId } = parse(createSchema, req.body);
+    const data = await this.attemptService.createAttempt(res.locals.learnerId, problemId);
+    res.status(201).json({ success: true, data });
   };
 
-  getById = async (
-    req: Request,
-    res: Response
-  ): Promise<void> => {
-    try {
-      const id = req.params.id as string;
-
-      const attempt =
-        await this.attemptService.getAttempt(id);
-
-      res.status(200).json({
-        success: true,
-        data: attempt
-      });
-    } catch (error) {
-      res.status(404).json({
-        success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Attempt not found."
-      });
-    }
+  getHistory = async (_req: Request, res: Response): Promise<void> => {
+    const data = await this.attemptService.getHistory(res.locals.learnerId);
+    res.json({ success: true, data });
   };
 
-  getByLearner = async (
-    req: Request,
-    res: Response
-  ): Promise<void> => {
-    try {
-      const learnerId =
-        req.params.learnerId as string;
-
-      const attempts =
-        await this.attemptService.getLearnerAttempts(
-          learnerId
-        );
-
-      res.status(200).json({
-        success: true,
-        data: attempts
-      });
-    } catch (error) {
-      console.error(error);
-
-      res.status(500).json({
-        success: false,
-        message: "Failed to fetch attempts."
-      });
-    }
+  getById = async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+    const data = await this.attemptService.getAttempt(req.params.id, res.locals.learnerId);
+    res.json({ success: true, data });
   };
 
-  saveSubmission = async (
-    req: Request,
-    res: Response
-  ): Promise<void> => {
-    try {
-      const id = req.params.id as string;
-      const input: SaveSubmissionInput = req.body;
-
-      const attempt =
-        await this.attemptService.saveSubmission(
-          id,
-          input
-        );
-
-      res.status(200).json({
-        success: true,
-        data: attempt
-      });
-    } catch (error) {
-      res.status(400).json({
-        success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Failed to save submission."
-      });
-    }
+  saveSubmission = async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+    const data = await this.attemptService.saveSubmission(
+      req.params.id,
+      res.locals.learnerId,
+      parse(submissionSchema, req.body)
+    );
+    res.json({ success: true, data });
   };
 
-  submit = async (
-    req: Request,
-    res: Response
-  ): Promise<void> => {
-    try {
-      const id = req.params.id as string;
-
-      const attempt =
-        await this.attemptService.submitAttempt(id);
-
-      res.status(200).json({
-        success: true,
-        data: attempt
-      });
-    } catch (error) {
-      res.status(400).json({
-        success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Failed to submit attempt."
-      });
-    }
+  submit = async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+    const data = await this.attemptService.submitAttempt(req.params.id, res.locals.learnerId);
+    res.json({ success: true, data });
   };
 
-  evaluate = async (
-    req: Request,
-    res: Response
-  ): Promise<void> => {
-    try {
-      const id = req.params.id as string;
-
-      const attempt =
-        await this.attemptService.evaluateAttempt(id);
-
-      res.status(200).json({
-        success: true,
-        data: attempt
-      });
-    } catch (error) {
-      res.status(500).json({
-        success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Evaluation failed."
-      });
-    }
+  evaluate = async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+    const data = await this.attemptService.evaluateAttempt(req.params.id, res.locals.learnerId);
+    res.json({ success: true, data });
   };
 
-  getEvaluation = async (
-    req: Request,
-    res: Response
-  ): Promise<void> => {
-    try {
-      const id = req.params.id as string;
-
-      const evaluation =
-        await this.attemptService.getEvaluation(id);
-
-      res.status(200).json({
-        success: true,
-        data: evaluation
-      });
-    } catch (error) {
-      res.status(404).json({
-        success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Evaluation not found."
-      });
-    }
+  getEvaluation = async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+    const data = await this.attemptService.getEvaluation(req.params.id, res.locals.learnerId);
+    res.json({ success: true, data });
   };
 }

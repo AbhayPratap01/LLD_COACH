@@ -1,42 +1,16 @@
-```md
-# AI Usage
+# How AI tools were used
 
-AI tools were used as an engineering assistant during the development of LLD Coach.
+AI tools were used as an engineering assistant on this project.
 
-AI was used for architecture exploration, implementation support, test-case exploration, debugging, and review. Final engineering decisions were made based on the assignment requirements and verified through compilation, automated tests, and manual testing.
+**August 2026, first version.** AI helped explore architecture options, write code, suggest test cases, debug and review. This included the modular monolith structure and the shared `Evaluator` interface.
 
----
+**December 2026, revision.** An AI coding assistant reviewed the project, then wrote most of the changes:
 
-## 1. Architecture Exploration
+- Fixed the AI review, which never ran because its mock used the wrong criteria names, and replaced the mock with a real client
+- Fixed drafts that could not be resumed, failed evaluations that could not be retried, and a broken start command
+- Separated learners, added input validation, rate limits and safe error messages
+- Made the rules stricter, so generic words no longer earn credit
+- Split the client into components, added four problems, and added API, storage and AI client tests
+- Rewrote the documentation
 
-AI was used to explore suitable architecture options for the assignment.
-
-The final implementation uses a modular monolith with separate:
-
-- Domain
-- Services
-- Repositories
-- Evaluators
-- Controllers
-- Routes
-
-A modular monolith was selected because the assignment emphasizes LLD/domain modelling and the MVP does not require distributed infrastructure.
-
-This keeps the implementation focused while still providing clear boundaries between responsibilities.
-
----
-
-## 2. Evaluator Abstraction
-
-AI was used to explore how multiple evaluation strategies could coexist without coupling the application to one specific evaluator.
-
-This resulted in the `Evaluator` abstraction:
-
-```ts
-interface Evaluator {
-  evaluate(
-    problem: Problem,
-    submission: Submission,
-    attemptId: string
-  ): Promise<Evaluation>;
-}
+The changes were checked with type checking, linting, automated tests and a browser run of the full learner flow.

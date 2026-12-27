@@ -1,39 +1,37 @@
-import { Problem } from "../domain/Problem.js";
-import { Submission } from "../domain/Submission.js";
-import { EVALUATION_RUBRIC } from "./Rubric.js";
-import { Evaluation } from "../domain/Evaluation.js";
-import type { EvaluationCriterion } from "../domain/Evaluation.js";
+import { z } from "zod";
+
+import { Evaluation, type EvaluationCriterion } from "../domain/Evaluation.js";
+import type { Problem } from "../domain/Problem.js";
+import type { Submission } from "../domain/Submission.js";
+import type { AIClient } from "./AIClient.js";
 import { AIPromptBuilder } from "./AIPromptBuilder.js";
 import type { Evaluator } from "./Evaluator.js";
-import type { AIClient } from "./AIClient.js";
+import { EVALUATION_RUBRIC } from "./Rubric.js";
 
-interface AIResponseCriterion {
-  name: string;
-  score: number;
-  evidence: string;
-  concern: string;
-  suggestion: string;
-}
+const responseSchema = z.object({
+  criteria: z.array(
+    z.object({
+      name: z.string(),
+      score: z.number(),
+      evidence: z.string(),
+      concern: z.string(),
+      suggestion: z.string()
+    })
+  ),
+  strengths: z.array(z.string()),
+  improvements: z.array(z.string()),
+  summary: z.string(),
+  confidence: z.number().min(0).max(1)
+});
 
-interface AIResponse {
-  criteria: AIResponseCriterion[];
-  strengths: string[];
-  improvements: string[];
-  summary: string;
-  confidence: number;
-}
+type AIResponse = z.infer<typeof responseSchema>;
 
+/** Never trusts the model: the response must match the schema and the rubric. */
 export class AIEvaluator implements Evaluator {
-  private readonly aiClient: AIClient;
-private readonly promptBuilder: AIPromptBuilder;
-
-constructor(
-  aiClient: AIClient,
-  promptBuilder: AIPromptBuilder = new AIPromptBuilder()
-) {
-  this.aiClient = aiClient;
-  this.promptBuilder = promptBuilder;
-}
+  constructor(
+    private readonly aiClient: AIClient,
+    private readonly promptBuilder = new AIPromptBuilder()
+  ) {}
 
   async evaluate(
     problem: Problem,
@@ -41,22 +39,20 @@ constructor(
     attemptId: string
   ): Promise<Evaluation> {
     const prompt = this.promptBuilder.build(problem, submission);
-
-    const rawResponse = await this.aiClient.generateEvaluation(prompt);
-
-    const parsedResponse = this.parseResponse(rawResponse);
-
-    const criteria = this.validateCriteria(parsedResponse.criteria);
+    const response = this.parseResponse(await this.aiClient.generateEvaluation(prompt));
+    const criteria = this.validateCriteria(response.criteria);
 
     return new Evaluation({
       id: crypto.randomUUID(),
       attemptId,
-      overallScore: this.calculateScore(criteria),
+      source: "ai",
+      // The total is computed here rather than taken from the model.
+      overallScore: Math.round(criteria.reduce((total, { score }) => total + score, 0)),
       criteria,
-      strengths: parsedResponse.strengths,
-      improvements: parsedResponse.improvements,
-      summary: parsedResponse.summary,
-      confidence: parsedResponse.confidence,
+      strengths: response.strengths,
+      improvements: response.improvements,
+      summary: response.summary,
+      confidence: response.confidence,
       evaluatedAt: new Date()
     });
   }
@@ -65,75 +61,34 @@ constructor(
     let parsed: unknown;
 
     try {
-      parsed = JSON.parse(rawResponse);
+      // Some models wrap JSON in a Markdown fence even when told not to.
+      parsed = JSON.parse(rawResponse.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
     } catch {
       throw new Error("AI evaluator returned invalid JSON.");
     }
 
-    if (!this.isValidAIResponse(parsed)) {
+    const result = responseSchema.safeParse(parsed);
+
+    if (!result.success) {
       throw new Error("AI evaluator returned an invalid evaluation structure.");
     }
 
-    return parsed;
+    return result.data;
   }
 
-  private isValidAIResponse(value: unknown): value is AIResponse {
-    if (!value || typeof value !== "object") {
-      return false;
-    }
-
-    const response = value as Record<string, unknown>;
-
-    return (
-      Array.isArray(response.criteria) &&
-      Array.isArray(response.strengths) &&
-      Array.isArray(response.improvements) &&
-      typeof response.summary === "string" &&
-      typeof response.confidence === "number" &&
-      response.confidence >= 0 &&
-      response.confidence <= 1
-    );
-  }
-
-  private validateCriteria(
-    aiCriteria: AIResponseCriterion[]
-  ): EvaluationCriterion[] {
-    return EVALUATION_RUBRIC.map((rubricCriterion) => {
-      const result = aiCriteria.find(
-        (criterion) => criterion.name === rubricCriterion.name
-      );
+  private validateCriteria(aiCriteria: AIResponse["criteria"]): EvaluationCriterion[] {
+    return EVALUATION_RUBRIC.map(({ name, weight }) => {
+      const result = aiCriteria.find((criterion) => criterion.name === name);
 
       if (!result) {
-        throw new Error(
-          `AI evaluator did not provide criterion: ${rubricCriterion.name}`
-        );
+        throw new Error(`AI evaluator did not provide criterion: ${name}`);
       }
 
-      if (
-        typeof result.score !== "number" ||
-        result.score < 0 ||
-        result.score > rubricCriterion.weight
-      ) {
-        throw new Error(
-          `Invalid score for criterion: ${rubricCriterion.name}`
-        );
+      if (result.score < 0 || result.score > weight) {
+        throw new Error(`Invalid score for criterion: ${name}`);
       }
 
-      return {
-        name: rubricCriterion.name,
-        score: result.score,
-        maxScore: rubricCriterion.weight,
-        evidence: result.evidence,
-        concern: result.concern,
-        suggestion: result.suggestion
-      };
+      return { ...result, maxScore: weight };
     });
-  }
-
-  private calculateScore(criteria: EvaluationCriterion[]): number {
-    return criteria.reduce(
-      (total, criterion) => total + criterion.score,
-      0
-    );
   }
 }

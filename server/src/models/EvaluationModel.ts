@@ -2,6 +2,7 @@ import mongoose, { Schema, Document } from "mongoose";
 
 export interface EvaluationDocument extends Document {
   attemptId: string;
+  source?: "ai" | "rules";
   overallScore: number;
 
   criteria: {
@@ -64,6 +65,11 @@ const evaluationSchema = new Schema<EvaluationDocument>(
       required: true,
       unique: true,
       index: true
+    },
+
+    source: {
+      type: String,
+      enum: ["ai", "rules"]
     },
 
     overallScore: {

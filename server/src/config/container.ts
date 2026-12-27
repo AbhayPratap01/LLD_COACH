@@ -1,58 +1,61 @@
-import { MongoProblemRepository } from "../repositories/MongoProblemRepository.js";
+import { AttemptController } from "../controllers/AttemptController.js";
+import { ProblemController } from "../controllers/ProblemController.js";
+import type { AIClient } from "../evaluators/AIClient.js";
+import { AIEvaluator } from "../evaluators/AIEvaluator.js";
+import { ChatCompletionsClient } from "../evaluators/ChatCompletionsClient.js";
+import { HybridEvaluator } from "../evaluators/HybridEvaluator.js";
+import { RuleBasedEvaluator } from "../evaluators/RuleBasedEvaluator.js";
+import {
+  InMemoryAttemptRepository,
+  InMemoryEvaluationRepository,
+  InMemoryProblemRepository
+} from "../repositories/InMemoryRepositories.js";
 import { MongoAttemptRepository } from "../repositories/MongoAttemptRepository.js";
 import { MongoEvaluationRepository } from "../repositories/MongoEvaluationRepository.js";
-
-import { RuleBasedEvaluator } from "../evaluators/RuleBasedEvaluator.js";
-import { AIEvaluator } from "../evaluators/AIEvaluator.js";
-import { HybridEvaluator } from "../evaluators/HybridEvaluator.js";
-import { MockAIClient } from "../evaluators/MockAIClient.js";
-
+import { MongoProblemRepository } from "../repositories/MongoProblemRepository.js";
 import { AttemptService } from "../services/AttemptService.js";
+import type { AppConfig } from "./env.js";
 
-import { ProblemController } from "../controllers/ProblemController.js";
-import { AttemptController } from "../controllers/AttemptController.js";
+/** The one place that decides which implementations the application uses. */
+export function createContainer(
+  config: Pick<AppConfig, "mongoUri" | "ai">,
+  aiClient: AIClient | undefined = config.ai && new ChatCompletionsClient(config.ai)
+) {
+  const useMongo = Boolean(config.mongoUri);
 
-export function createContainer() {
-  const problemRepository =
-    new MongoProblemRepository();
+  const problemRepository = useMongo
+    ? new MongoProblemRepository()
+    : new InMemoryProblemRepository();
+  const attemptRepository = useMongo
+    ? new MongoAttemptRepository()
+    : new InMemoryAttemptRepository();
+  const evaluationRepository = useMongo
+    ? new MongoEvaluationRepository()
+    : new InMemoryEvaluationRepository();
 
-  const attemptRepository =
-    new MongoAttemptRepository();
+  // Without an AI key the hybrid evaluator is rule-based only.
+  const evaluator = new HybridEvaluator(
+    new RuleBasedEvaluator(),
+    aiClient && new AIEvaluator(aiClient)
+  );
 
-  const evaluationRepository =
-    new MongoEvaluationRepository();
-
-  const ruleBasedEvaluator =
-    new RuleBasedEvaluator();
-
-  const aiClient =
-    new MockAIClient();
-
-  const aiEvaluator =
-    new AIEvaluator(aiClient);
-
-  const evaluator =
-    new HybridEvaluator(
-      ruleBasedEvaluator,
-      aiEvaluator
-    );
-
-  const attemptService =
-    new AttemptService(
-      attemptRepository,
-      problemRepository,
-      evaluationRepository,
-      evaluator
-    );
-
-  const problemController =
-    new ProblemController(problemRepository);
-
-  const attemptController =
-    new AttemptController(attemptService);
+  const attemptService = new AttemptService(
+    attemptRepository,
+    problemRepository,
+    evaluationRepository,
+    evaluator
+  );
 
   return {
-    problemController,
-    attemptController,
+    problemRepository,
+    attemptRepository,
+    problemController: new ProblemController(problemRepository),
+    attemptController: new AttemptController(attemptService),
+    info: {
+      storage: useMongo ? "mongodb" : "memory",
+      evaluator: aiClient ? "ai-with-rules-fallback" : "rules"
+    }
   };
 }
+
+export type Container = ReturnType<typeof createContainer>;

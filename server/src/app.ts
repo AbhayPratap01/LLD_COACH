@@ -1,40 +1,62 @@
-import express from "express";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import cors from "cors";
+import express, { type Express } from "express";
+import { rateLimit } from "express-rate-limit";
+import helmet from "helmet";
 
-import { createContainer } from "./config/container.js";
-import { createProblemRoutes } from "./routes/problemRoutes.js";
+import type { Container } from "./config/container.js";
+import type { AppConfig } from "./config/env.js";
+import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import { createAttemptRoutes } from "./routes/attemptRoutes.js";
+import { createProblemRoutes } from "./routes/problemRoutes.js";
 
-const app = express();
+const CLIENT_BUILD = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../client/dist"
+);
 
-// Middleware
-app.use(cors());
-app.use(express.json());
+export function createApp(
+  container: Container,
+  config: Pick<AppConfig, "clientOrigin" | "trustProxy">
+): Express {
+  const app = express();
 
-// Health check
-app.get("/api/health", (_req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "LLD Coach API is running",
+  if (config.trustProxy) app.set("trust proxy", 1);
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } }
+    })
+  );
+
+  // The client is served from the same origin unless CLIENT_ORIGIN says otherwise.
+  if (config.clientOrigin) app.use(cors({ origin: config.clientOrigin }));
+
+  app.use(
+    "/api",
+    rateLimit({
+      windowMs: 60_000,
+      limit: 120,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { success: false, message: "Too many requests. Try again in a minute." }
+    })
+  );
+  app.use(express.json({ limit: "64kb" }));
+
+  app.get("/api/health", (_req, res) => {
+    res.json({ success: true, data: { status: "ok", ...container.info } });
   });
-});
+  app.use("/api/problems", createProblemRoutes(container.problemController));
+  app.use("/api/attempts", createAttemptRoutes(container.attemptController));
+  app.use("/api", notFoundHandler);
 
-// Dependency injection
-const {
-  problemController,
-  attemptController,
-} = createContainer();
+  if (existsSync(CLIENT_BUILD)) app.use(express.static(CLIENT_BUILD));
 
-// Problem routes
-app.use(
-  "/api/problems",
-  createProblemRoutes(problemController)
-);
+  app.use(notFoundHandler);
+  app.use(errorHandler);
 
-// Attempt routes
-app.use(
-  "/api/attempts",
-  createAttemptRoutes(attemptController)
-);
-
-export default app;
+  return app;
+}

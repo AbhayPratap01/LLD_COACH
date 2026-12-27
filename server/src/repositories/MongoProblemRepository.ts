@@ -1,3 +1,4 @@
+import { isValidObjectId } from "mongoose";
 import { Problem } from "../domain/Problem.js";
 import { ProblemRepository } from "./ProblemRepository.js";
 import { ProblemModel } from "../models/ProblemModel.js";
@@ -21,6 +22,8 @@ export class MongoProblemRepository implements ProblemRepository {
   }
 
   async findById(id: string): Promise<Problem | null> {
+    if (!isValidObjectId(id)) return null;
+
     const document = await ProblemModel.findById(id).lean();
 
     if (!document) {
@@ -69,7 +72,7 @@ export class MongoProblemRepository implements ProblemRepository {
       },
       {
         upsert: true,
-        new: true,
+        returnDocument: "after",
         setDefaultsOnInsert: true
       }
     ).lean();

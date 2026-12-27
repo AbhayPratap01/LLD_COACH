@@ -1,60 +1,32 @@
-import { Request, Response } from "express";
-import { ProblemRepository } from "../repositories/ProblemRepository.js";
+import type { Request, Response } from "express";
+
+import type { Problem } from "../domain/Problem.js";
+import { NotFoundError } from "../errors.js";
+import type { ProblemRepository } from "../repositories/ProblemRepository.js";
+
+const DIFFICULTY_ORDER = { easy: 0, medium: 1, hard: 2 };
+
+/** Evaluation hints would give the answer away, so they stay on the server. */
+function toPublic({ evaluationHints: _hints, ...problem }: Problem) {
+  return problem;
+}
 
 export class ProblemController {
-  constructor(
-    private readonly problemRepository: ProblemRepository
-  ) {}
+  constructor(private readonly problemRepository: ProblemRepository) {}
 
-  getAll = async (
-    _req: Request,
-    res: Response
-  ): Promise<void> => {
-    try {
-      const problems = await this.problemRepository.findAll();
-
-      res.status(200).json({
-        success: true,
-        data: problems
-      });
-    } catch (error) {
-      console.error(error);
-
-      res.status(500).json({
-        success: false,
-        message: "Failed to fetch problems."
-      });
-    }
+  getAll = async (_req: Request, res: Response): Promise<void> => {
+    const problems = await this.problemRepository.findAll();
+    problems.sort(
+      (a, b) =>
+        DIFFICULTY_ORDER[a.difficulty] - DIFFICULTY_ORDER[b.difficulty] ||
+        a.title.localeCompare(b.title)
+    );
+    res.json({ success: true, data: problems.map(toPublic) });
   };
 
-  getById = async (
-  req: Request,
-  res: Response
-): Promise<void> => {
-  try {
-    const id = req.params.id as string;
-
-    const problem = await this.problemRepository.findById(id);
-
-    if (!problem) {
-      res.status(404).json({
-        success: false,
-        message: "Problem not found."
-      });
-      return;
-    }
-
-    res.status(200).json({
-      success: true,
-      data: problem
-    });
-  } catch (error) {
-    console.error(error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to fetch problem."
-    });
-  }
-};
+  getById = async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+    const problem = await this.problemRepository.findById(req.params.id);
+    if (!problem) throw new NotFoundError("Problem not found.");
+    res.json({ success: true, data: toPublic(problem) });
+  };
 }

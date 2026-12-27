@@ -1,13 +1,6 @@
 import mongoose from "mongoose";
 
-export async function connectDatabase(): Promise<void> {
-  const mongoUri = process.env.MONGODB_URI;
-
-  if (!mongoUri) {
-    throw new Error("MONGODB_URI is not defined.");
-  }
-
-  await mongoose.connect(mongoUri);
-
+export async function connectDatabase(mongoUri: string): Promise<void> {
+  await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 10_000 });
   console.log("MongoDB connected");
 }

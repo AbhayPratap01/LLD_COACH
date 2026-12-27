@@ -1,3 +1,4 @@
+import { isValidObjectId } from "mongoose";
 import { Attempt } from "../domain/Attempt.js";
 import { Submission } from "../domain/Submission.js";
 import { AttemptRepository } from "./AttemptRepository.js";
@@ -5,6 +6,8 @@ import { AttemptModel } from "../models/AttemptModel.js";
 
 export class MongoAttemptRepository implements AttemptRepository {
   async findById(id: string): Promise<Attempt | null> {
+    if (!isValidObjectId(id)) return null;
+
     const document = await AttemptModel.findById(id).lean();
 
     if (!document) {
@@ -32,13 +35,12 @@ export class MongoAttemptRepository implements AttemptRepository {
         problemId: attempt.problemId,
         status: attempt.status,
         submission: attempt.submission,
-        evaluationId: attempt.evaluation?.id,
         startedAt: attempt.startedAt,
         submittedAt: attempt.submittedAt
       },
       {
         upsert: true,
-        new: true,
+        returnDocument: "after",
         setDefaultsOnInsert: true
       }
     ).lean();
@@ -48,6 +50,19 @@ export class MongoAttemptRepository implements AttemptRepository {
     }
 
     return this.toDomain(document);
+  }
+
+  async claimForEvaluation(id: string): Promise<boolean> {
+    const result = await AttemptModel.updateOne(
+      { _id: id, status: { $in: ["submitted", "failed"] } },
+      { status: "evaluating" }
+    );
+
+    return result.modifiedCount === 1;
+  }
+
+  async releaseInterrupted(): Promise<void> {
+    await AttemptModel.updateMany({ status: "evaluating" }, { status: "failed" });
   }
 
   private toDomain(document: any): Attempt {

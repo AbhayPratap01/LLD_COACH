@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { RuleBasedEvaluator } from "../evaluators/RuleBasedEvaluator.js";
-import type { Problem } from "../domain/Problem.js";
-import type { Submission } from "../domain/Submission.js";
+import { RuleBasedEvaluator } from "../../evaluators/RuleBasedEvaluator.js";
+import type { Problem } from "../../domain/Problem.js";
+import type { Submission } from "../../domain/Submission.js";
 
 const problem = {
   id: "parking-lot",

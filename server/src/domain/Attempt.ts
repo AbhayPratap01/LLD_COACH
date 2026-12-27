@@ -1,3 +1,4 @@
+import { ConflictError } from "../errors.js";
 import { Submission } from "./Submission.js";
 import { Evaluation } from "./Evaluation.js";
 
@@ -62,23 +63,23 @@ export class Attempt {
 
   attachSubmission(submission: Submission): void {
     if (this._status !== "draft") {
-      throw new Error("Only draft attempts can be updated.");
+      throw new ConflictError("Only draft attempts can be updated.");
     }
 
     this._submission = submission;
   }
 
   submit(): void {
+    if (this._status !== "draft") {
+      throw new ConflictError("Attempt has already been submitted.");
+    }
+
     if (!this._submission) {
-      throw new Error("Cannot submit an attempt without a submission.");
+      throw new ConflictError("Cannot submit an attempt without a submission.");
     }
 
     if (!this._submission.isComplete()) {
-      throw new Error("Submission is incomplete.");
-    }
-
-    if (this._status !== "draft") {
-      throw new Error("Attempt has already been submitted.");
+      throw new ConflictError("Submission is incomplete.");
     }
 
     this._status = "submitted";
@@ -86,8 +87,9 @@ export class Attempt {
   }
 
   startEvaluation(): void {
-    if (this._status !== "submitted") {
-      throw new Error("Only submitted attempts can be evaluated.");
+    // A failed evaluation can be retried without submitting again.
+    if (this._status !== "submitted" && this._status !== "failed") {
+      throw new ConflictError("Only submitted attempts can be evaluated.");
     }
 
     this._status = "evaluating";
@@ -95,7 +97,7 @@ export class Attempt {
 
   completeEvaluation(evaluation: Evaluation): void {
     if (this._status !== "evaluating") {
-      throw new Error("Attempt is not currently being evaluated.");
+      throw new ConflictError("Attempt is not currently being evaluated.");
     }
 
     this._evaluation = evaluation;
@@ -104,9 +106,21 @@ export class Attempt {
 
   failEvaluation(): void {
     if (this._status !== "evaluating") {
-      throw new Error("Attempt is not currently being evaluated.");
+      throw new ConflictError("Attempt is not currently being evaluated.");
     }
 
     this._status = "failed";
+  }
+
+  /** Public shape of an attempt. Without it, JSON would expose the private fields. */
+  toJSON() {
+    return {
+      id: this.id,
+      problemId: this.problemId,
+      status: this._status,
+      submission: this._submission?.content,
+      startedAt: this.startedAt,
+      submittedAt: this._submittedAt
+    };
   }
 }

@@ -1,21 +1,16 @@
 import { Types } from "mongoose";
 import { Attempt } from "../domain/Attempt.js";
-import { Submission } from "../domain/Submission.js";
-import { AttemptRepository } from "../repositories/AttemptRepository.js";
-import { EvaluationRepository } from "../repositories/EvaluationRepository.js";
-import { ProblemRepository } from "../repositories/ProblemRepository.js";
-import { Evaluator } from "../evaluators/Evaluator.js";
+import type { Evaluation } from "../domain/Evaluation.js";
+import { Submission, type TextSubmissionContent } from "../domain/Submission.js";
+import { ConflictError, NotFoundError } from "../errors.js";
+import type { Evaluator } from "../evaluators/Evaluator.js";
+import type { AttemptRepository } from "../repositories/AttemptRepository.js";
+import type { EvaluationRepository } from "../repositories/EvaluationRepository.js";
+import type { ProblemRepository } from "../repositories/ProblemRepository.js";
 
-export interface CreateAttemptInput {
-  learnerId: string;
-  problemId: string;
-}
-
-export interface SaveSubmissionInput {
-  assumptions: string;
-  classes: string;
-  relationships: string;
-  reasoning: string;
+export interface AttemptWithEvaluation {
+  attempt: Attempt;
+  evaluation: Evaluation | null;
 }
 
 export class AttemptService {
@@ -26,115 +21,100 @@ export class AttemptService {
     private readonly evaluator: Evaluator
   ) {}
 
-  async createAttempt(
-    input: CreateAttemptInput
-  ): Promise<Attempt> {
-    const problem = await this.problemRepository.findById(
-      input.problemId
-    );
-
-    if (!problem) {
-      throw new Error("Problem not found.");
+  async createAttempt(learnerId: string, problemId: string): Promise<Attempt> {
+    if (!(await this.problemRepository.findById(problemId))) {
+      throw new NotFoundError("Problem not found.");
     }
 
-    const attempt = new Attempt({
-      id: new Types.ObjectId().toString(),
-      learnerId: input.learnerId,
-      problemId: input.problemId
-    });
-
-    return this.attemptRepository.save(attempt);
+    return this.attemptRepository.save(
+      new Attempt({ id: new Types.ObjectId().toString(), learnerId, problemId })
+    );
   }
 
-  async getAttempt(id: string): Promise<Attempt> {
+  /** Another learner's attempt is reported as missing, so IDs reveal nothing. */
+  async getAttempt(id: string, learnerId: string): Promise<Attempt> {
     const attempt = await this.attemptRepository.findById(id);
 
-    if (!attempt) {
-      throw new Error("Attempt not found.");
+    if (!attempt || attempt.learnerId !== learnerId) {
+      throw new NotFoundError("Attempt not found.");
     }
 
     return attempt;
   }
 
-  async getLearnerAttempts(
-    learnerId: string
-  ): Promise<Attempt[]> {
-    return this.attemptRepository.findByLearnerId(learnerId);
+  async getHistory(learnerId: string): Promise<AttemptWithEvaluation[]> {
+    const attempts = await this.attemptRepository.findByLearnerId(learnerId);
+    const evaluations = await this.evaluationRepository.findByAttemptIds(
+      attempts.map((attempt) => attempt.id)
+    );
+    const byAttempt = new Map(evaluations.map((item) => [item.attemptId, item]));
+
+    return attempts.map((attempt) => ({
+      attempt,
+      evaluation: byAttempt.get(attempt.id) ?? null
+    }));
   }
 
   async saveSubmission(
     id: string,
-    input: SaveSubmissionInput
+    learnerId: string,
+    content: TextSubmissionContent
   ): Promise<Attempt> {
-    const attempt = await this.getAttempt(id);
+    const attempt = await this.getAttempt(id, learnerId);
 
-    const submission = new Submission({
-      id: new Types.ObjectId().toString(),
-      type: "text",
-      content: input
-    });
-
-    attempt.attachSubmission(submission);
+    attempt.attachSubmission(
+      new Submission({ id: new Types.ObjectId().toString(), type: "text", content })
+    );
 
     return this.attemptRepository.save(attempt);
   }
 
-  async submitAttempt(id: string): Promise<Attempt> {
-    const attempt = await this.getAttempt(id);
-
+  async submitAttempt(id: string, learnerId: string): Promise<Attempt> {
+    const attempt = await this.getAttempt(id, learnerId);
     attempt.submit();
-
-    await this.attemptRepository.save(attempt);
-
-    return attempt;
+    return this.attemptRepository.save(attempt);
   }
 
-  async evaluateAttempt(id: string): Promise<Attempt> {
-    const attempt = await this.getAttempt(id);
-
-    if (!attempt.submission) {
-      throw new Error("Attempt has no submission.");
-    }
-
+  async evaluateAttempt(id: string, learnerId: string): Promise<Evaluation> {
+    const attempt = await this.getAttempt(id, learnerId);
     attempt.startEvaluation();
 
-    await this.attemptRepository.save(attempt);
+    // Two requests can both pass the check above; only one can claim the attempt.
+    if (!(await this.attemptRepository.claimForEvaluation(id))) {
+      throw new ConflictError("Attempt is already being evaluated.");
+    }
 
     try {
-      const problem = await this.problemRepository.findById(
-        attempt.problemId
-      );
+      const problem = await this.problemRepository.findById(attempt.problemId);
 
-      if (!problem) {
-        throw new Error("Problem not found.");
+      if (!problem || !attempt.submission) {
+        throw new NotFoundError("The attempt's problem or submission is missing.");
       }
 
-      const evaluation = await this.evaluator.evaluate(
-        problem,
-        attempt.submission,
-        attempt.id
+      const evaluation = await this.evaluationRepository.save(
+        await this.evaluator.evaluate(problem, attempt.submission, attempt.id)
       );
 
-      await this.evaluationRepository.save(evaluation);
-
       attempt.completeEvaluation(evaluation);
-
-      return this.attemptRepository.save(attempt);
-    } catch (error) {
-      attempt.failEvaluation();
-
       await this.attemptRepository.save(attempt);
+
+      return evaluation;
+    } catch (error) {
+      if (attempt.status === "evaluating") {
+        attempt.failEvaluation();
+        await this.attemptRepository.save(attempt);
+      }
 
       throw error;
     }
   }
 
-  async getEvaluation(id: string) {
-    const evaluation =
-      await this.evaluationRepository.findByAttemptId(id);
+  async getEvaluation(id: string, learnerId: string): Promise<Evaluation> {
+    await this.getAttempt(id, learnerId);
+    const evaluation = await this.evaluationRepository.findByAttemptId(id);
 
     if (!evaluation) {
-      throw new Error("Evaluation not found.");
+      throw new NotFoundError("Evaluation not found.");
     }
 
     return evaluation;

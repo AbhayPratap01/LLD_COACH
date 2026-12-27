@@ -100,3 +100,7 @@ The 50 server tests cover the domain rules, both evaluators, the AI client, the 
 ## More
 
 [Design decisions](DESIGN.md) · [Research](RESEARCH.md) · [How AI tools were used](AI_USAGE.md)
+
+## License
+
+[MIT](LICENSE)
